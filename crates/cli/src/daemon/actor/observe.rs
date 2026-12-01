@@ -371,6 +371,8 @@ impl Actor {
         let mut rendered = self.build(s, &tree, None);
         if s.ocr {
             self.merge_pixels(s, &mut rendered).await?;
+        } else if tree_is_hollow(&rendered) {
+            self.merge_pixels(s, &mut rendered).await.ok();
         }
         self.read_checkboxes(&mut rendered, s.last.as_ref()).await?;
         self.guard_view = Some((self.now(), rendered.clone()));

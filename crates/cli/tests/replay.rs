@@ -219,6 +219,21 @@ async fn typed_text_a_wait_and_a_shell_command_are_steps_too() {
     assert!(!saved.to_string().contains("login token"), "{saved}");
 }
 
+/// A sign-in page took 14 tree reads to show its first button, so it was saved with `wait "Log in with email"
+/// --timeout 90000`; the step lost its timeout and the replay gave up after the default 5 s.
+#[tokio::test(start_paused = true)]
+async fn a_wait_keeps_its_timeout_in_the_saved_step() {
+    let (d, _fake, _home) = setup(vec![field(""), field("")]);
+    ok(
+        &d,
+        "wait",
+        json!({"condition": {"appears": {"text": "Field"}}, "timeout_ms": 90000}),
+    )
+    .await;
+    let saved = ok(&d, "journal", json!({})).await;
+    assert_eq!(saved["steps"][0]["params"]["timeout_ms"], 90000, "{saved}");
+}
+
 fn fields(nodes: &[&str]) -> RawTree {
     let mut all = vec![
         r#"{"p":-1,"w":1,"cls":"android.widget.FrameLayout","b":[0,0,360,800],"f":"vVe"}"#

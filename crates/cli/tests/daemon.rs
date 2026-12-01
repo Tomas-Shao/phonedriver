@@ -4344,6 +4344,92 @@ async fn a_launch_leaves_the_last_apps_ocr_behind() {
     assert!(!after.contains(&"screenshot"), "{after:?}");
 }
 
+#[cfg(target_os = "macos")]
+fn hollow_with_text() -> (Arc<FakeSource>, Arc<FakeDevice>) {
+    let hollow = || tree_of("com.example.app", &[]);
+    FakeSource::of(
+        FakeDevice::new(vec![hollow(), hollow(), hollow(), hollow()]).with_screenshot(
+            phonedriver_core::device::Image {
+                width: 411,
+                height: 923,
+                format: phonedriver_core::device::ImageFormat::Png,
+                bytes: std::fs::read(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/tests/fixtures/android/testbed_taps.png"
+                ))
+                .unwrap(),
+            },
+        ),
+    )
+}
+
+/// iOS, a sign-in page in ASWebAuthenticationSession: the app's tree has no element list, and `wait "Log in with
+/// email"` timed out while the text was on screen, because the wait read the tree and never the pixels.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_wait_on_a_screen_with_no_element_list_finds_text_in_its_pixels() {
+    let (source, _fake) = hollow_with_text();
+    let (d, _home) = daemon(source);
+    let r = ok(
+        &d,
+        "default",
+        "wait",
+        json!({"condition": {"appears": {"text": "Dark theme"}}, "timeout_ms": 2000}),
+    )
+    .await;
+    assert_eq!(r["ok"], true, "{r}");
+}
+
+/// The same sign-in page in a replay: a tap on "Log in with email" found nothing, because only a snapshot had read
+/// the pixels and a replay takes none.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_tap_on_text_only_the_pixels_show_finds_it_without_a_snapshot_first() {
+    let (source, fake) = hollow_with_text();
+    let (d, _home) = daemon(source);
+    let r = ok(
+        &d,
+        "default",
+        "act",
+        act_with(json!({"kind": "tap", "target": {"text": "Dark theme"}})),
+    )
+    .await;
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(
+        fake.calls().iter().any(|c| matches!(c, Call::Gesture(_))),
+        "{:?}",
+        fake.calls()
+    );
+}
+
+/// The same sign-in page with its keyboard up: the keyboard is drawn by another process, the app's tree has no
+/// element list, and `type` refused with "no text field has focus and no keyboard is shown".
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn typing_on_a_screen_with_no_element_list_types_into_the_focus_it_cannot_see() {
+    let (source, fake) = hollow_with_text();
+    let (d, _home) = daemon(source);
+    let r = ok(
+        &d,
+        "default",
+        "act",
+        act_with(json!({"kind": "type", "text": "hello", "mode": "keys"})),
+    )
+    .await;
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(
+        r["unverified"]["unreadable"], true,
+        "a replay goes on only past text it could not read, not text it saw go wrong: {r}"
+    );
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|c| matches!(c, Call::Text(TextInput::Keystrokes(t)) if t == "hello")),
+        "{:?}",
+        fake.calls()
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_screenshot_with_marks_is_taken_after_the_tree_it_is_marked_with() {
     let (source, fake) =

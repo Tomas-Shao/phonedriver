@@ -200,7 +200,7 @@ pub fn check(p: &CheckParams, s: &Session) -> Value {
     call("check", json!(kept))
 }
 
-pub fn wait(condition: &WaitCondition, s: &Session) -> Value {
+pub fn wait(condition: &WaitCondition, timeout_ms: Option<u64>, s: &Session) -> Value {
     let mut by_position = false;
     let condition = match condition {
         WaitCondition::Settled(v) => WaitCondition::Settled(*v),
@@ -210,7 +210,11 @@ pub fn wait(condition: &WaitCondition, s: &Session) -> Value {
         WaitCondition::Log(l) => WaitCondition::Log(l.clone()),
         WaitCondition::Notification(n) => WaitCondition::Notification(n.clone()),
     };
-    call("wait", json!({"condition": condition}))
+    let mut params = json!({"condition": condition});
+    if let Some(ms) = timeout_ms {
+        params["timeout_ms"] = json!(ms);
+    }
+    call("wait", params)
 }
 
 /// What finds the element of `target` in a later run, best first: an id the app gave it (with its text beside it,

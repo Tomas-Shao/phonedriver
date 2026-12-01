@@ -2456,3 +2456,24 @@ The same build on the emulator while its host's disk was busy, where drags moved
 **Limits.** Google publishes Linux builds for x86-64 only; elsewhere the offer is not made and the message names the system's adb package. Windows was not run. The pin needs moving when Google ships a release that matters. `devices` on a Mac with a Simulator answering hides the adb error, as before.
 
 **Rejected.** Downloading without asking, or with a flag an agent sets on its own: the terms are the person's to accept. Google's `platform-tools-latest-*.zip`: it cannot be pinned. Speaking adb's USB protocol inside phonedriver to need no adb at all: a large piece of work and a second USB stack to keep up.
+
+## D148. A screen with no element list is read from its pixels by `wait`, by a target's lookup and by `type` (2026-12-01)
+
+**Question.** iOS shows a sign-in page in `ASWebAuthenticationSession`, drawn by another process: the app's tree is empty and only OCR sees the page. A saved sign-in on it could not be replayed. `wait "Log in with email"` timed out with the text on screen, a replayed `tap "Log in with email"` found nothing, `type` refused with `no text field has focus and no keyboard is shown` while the keyboard was up, a saved `wait --timeout 90000` came back as a 5 s wait, and a replay refused typed text it could not confirm.
+
+**Choice.**
+
+- `wait` for text that appears or goes reads the pixels of a screen whose tree is hollow (`tree_is_hollow`), on each read.
+- `fresh`, the read that resolves an action's target, does the same when the tree is hollow. Before, only a session whose last `snapshot` had read the pixels (`s.ocr`) did, and a replay takes no snapshot. A hollow tree's OCR failing is not an error there; the target is then not found, as before.
+- `type` with no `--into` on a screen where every element came from OCR types into the focus it cannot see instead of refusing. The reply says `the screen has no element list, so the field cannot be read` and carries `unverified.unreadable: true`.
+- A replay goes on past typed text whose `unreadable` is true and counts it apart (`2 typed texts not readable on screen`). Text that was read and is wrong still stops it.
+- A saved `wait` keeps its `timeout_ms`.
+- A replayed `type --submit` keeps what the typing reply said instead of reporting the text as verified once Enter was pressed.
+
+**Why.** Each refusal was right where a tree exists and wrong where none does: the text was on screen, the keyboard was up, and the typing landed (screenshots). The next `wait` of a sign-in, for a screen that only comes after it, checks the typing better than the field could.
+
+**Evidence.** Red first, on the fake device with a hollow tree and `testbed_taps.png` as its screenshot: `a_wait_on_a_screen_with_no_element_list_finds_text_in_its_pixels` (`timed out after 2002 ms`), `a_tap_on_text_only_the_pixels_show_finds_it_without_a_snapshot_first` (`no element matches "Dark theme"`), `typing_on_a_screen_with_no_element_list_types_into_the_focus_it_cannot_see` (`not_focused`), and in `replay.rs` `a_wait_keeps_its_timeout_in_the_saved_step` (`left: Null, right: 90000`). Live on an iPhone 17 Simulator, iOS 27.0, with an app's ASWebAuthenticationSession sign-in (region, `Log in with email`, password, email, Enter, the notification prompt, home): saved once, then replayed with no hand on three fresh installs in a row, each `replayed 15 steps in 56.9 s` to `60.3 s, 2 typed texts not readable on screen`, each ending on the app's home screen.
+
+**Limits.** OCR text matches as text does: on that page `tap "Sign in"` also matches the heading `Sign in to your account`, and when the keyboard hid the button a replay tapped the heading. A saved flow there submits with Enter (`type --submit`) instead. A page can draw its heading before its fields: a replay that waited for `Sign in to your account` tapped `Password` before it was drawn (1 run in 3), so the flow waits for the field's own label. Every read of a hollow tree in a `wait` takes a screenshot and OCR (about 20 ms on an M4 Pro, D88). Android was not run: an Android web page is a WebView in the app's own tree, so this path is iOS's.
+
+**Rejected.** Turning on `s.ocr` for the session when a hollow tree is met: #74's test `a_launch_leaves_the_last_apps_ocr_behind` exists because a session that kept OCR on paid a screenshot for every tap after it left that screen. Letting a replayed secret go into any field on such a screen: `PHONEDRIVER_REPLAY_SECRET_ANY_FIELD=1` already says that, and a screen nobody can read is where it matters most to say it.

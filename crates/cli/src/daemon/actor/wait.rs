@@ -261,7 +261,7 @@ impl Actor {
         p: WaitParams,
     ) -> Result<ActionResult, Error> {
         let condition = p.condition.clone();
-        let mut step = journal::wait(&condition, s);
+        let mut step = journal::wait(&condition, p.timeout_ms, s);
         let result = match condition {
             WaitCondition::Settled(_) => self.wait_settled(s, p).await,
             WaitCondition::Appears(ref t) => self.wait_for(s, t, true, p.timeout_ms).await,
@@ -578,7 +578,10 @@ impl Actor {
         loop {
             let tree = device.tree().await?;
             reads += 1;
-            let rendered = self.build(s, &tree, None);
+            let mut rendered = self.build(s, &tree, None);
+            if tree_is_hollow(&rendered) {
+                self.merge_pixels(s, &mut rendered).await.ok();
+            }
             let found = matches!(
                 s.seek(target, &rendered, None, true),
                 Ok(_) | Err(Error::Ambiguous { .. })

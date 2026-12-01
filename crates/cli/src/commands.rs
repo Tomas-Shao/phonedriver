@@ -2702,7 +2702,7 @@ impl Replay {
             params["secret_field_only"] = json!(only);
         }
         let mut r = client.call("act", params).await?;
-        if typing && r["verified"] != true {
+        if typing && r["verified"] != true && r["unverified"]["unreadable"] != true {
             let u = &r["unverified"];
             let mut why = String::from(if r["verified"] == false {
                 "the text did not land as typed"
@@ -2729,10 +2729,12 @@ impl Replay {
                 enter["summary"].as_str().unwrap_or("pressed enter")
             );
             let changed = r["changed"] == true || enter["changed"] == true;
+            let typed = r;
             r = enter;
             r["summary"] = json!(summary);
             r["changed"] = json!(changed);
-            r["verified"] = json!(true);
+            r["verified"] = typed["verified"].clone();
+            r["unverified"] = typed["unverified"].clone();
         }
         Ok(r)
     }
@@ -2805,7 +2807,7 @@ impl Replay {
         let any_field = std::env::var(variables::SECRET_ANY_FIELD).is_ok_and(|v| v == "1");
         let mut typed = Vec::new();
         let mut done = Vec::new();
-        let (mut kept, mut same) = (0u64, 0u64);
+        let (mut kept, mut same, mut unread) = (0u64, 0u64, 0u64);
         for (i, step) in self.steps.iter().enumerate().skip(self.from - 1) {
             let mut hint = None;
             crate::client::doing(format!("step {} of {total}", i + 1));
@@ -2850,18 +2852,24 @@ impl Replay {
                 other => other,
             };
             let mut line = match outcome {
-                Ok(r) => format!(
-                    "{}. {}{}",
-                    i + 1,
-                    r["summary"]
-                        .as_str()
-                        .map_or_else(|| Replay::describe(step), str::to_string),
-                    if r["verified"] == true {
-                        " · verified"
-                    } else {
-                        ""
-                    }
-                ),
+                Ok(r) => {
+                    let unreadable = r["unverified"]["unreadable"] == true;
+                    unread += u64::from(unreadable);
+                    format!(
+                        "{}. {}{}",
+                        i + 1,
+                        r["summary"]
+                            .as_str()
+                            .map_or_else(|| Replay::describe(step), str::to_string),
+                        if r["verified"] == true {
+                            " · verified"
+                        } else if unreadable {
+                            " · not readable on this screen"
+                        } else {
+                            ""
+                        }
+                    )
+                }
                 Err(failure) => {
                     return Err(self
                         .stopped(client, with, i + 1, &done, failure, hint, &typed)
@@ -2892,7 +2900,8 @@ impl Replay {
         let verified = self.steps[self.from - 1..]
             .iter()
             .filter(|s| s["params"]["action"]["kind"] == "type")
-            .count() as u64;
+            .count() as u64
+            - unread;
         let ms = started.elapsed().as_millis() as u64;
         let landed = match self.steps.last().and_then(paths::arrival) {
             Some(text) => {
@@ -2922,6 +2931,9 @@ impl Replay {
         };
         if json {
             let mut out = json!({"ok": true, "steps": ran, "verified": verified, "ms": ms});
+            if unread > 0 {
+                out["unread"] = json!(unread);
+            }
             if let Some((text, _)) = &landed {
                 out["arrived"] = json!(text);
             }
@@ -2938,11 +2950,17 @@ impl Replay {
             .as_ref()
             .map(|id| format!(" (run {id})"))
             .unwrap_or_default();
-        let checked = if verified > 0 {
+        let mut checked = if verified > 0 {
             format!(", {} verified", plural(verified, "typed text"))
         } else {
             String::new()
         };
+        if unread > 0 {
+            checked.push_str(&format!(
+                ", {} not readable on screen",
+                plural(unread, "typed text")
+            ));
+        }
         if self.screens.is_none()
             && let Some((text, screen)) = &landed
         {

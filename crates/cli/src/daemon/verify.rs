@@ -22,6 +22,9 @@ pub struct Verify {
     pub mode: Option<&'static str>,
     /// Enter followed the text.
     pub submitted: bool,
+    /// The screen had no element list when the text was typed (iOS ASWebAuthenticationSession), so no field can
+    /// be read to confirm or refute it.
+    pub blind: bool,
 }
 
 /// `Unknown`: Enter was sent and the field is gone (a form that submits, a search overlay that closes), so the text
@@ -52,6 +55,10 @@ pub struct Unverified {
     /// spaces and punctuation aside). A batch does not go on after it.
     #[serde(skip)]
     pub wrong: bool,
+    /// No field could be read at all, so the text is neither confirmed nor seen to go wrong. A replay goes on past
+    /// it and leaves the check to its next `wait`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unreadable: bool,
 }
 
 /// The field as the screen shows it after the action.
@@ -136,6 +143,14 @@ impl Verify {
             .target
             .or(self.field)
             .map_or_else(|| "the field".to_string(), |r| format!("@{r}"));
+        if !v.found && self.blind {
+            return Some(Unverified {
+                shows: "the screen has no element list, so the field cannot be read".into(),
+                hint: "a `wait` for what the next screen shows, or `phonedriver screenshot`, tells whether the text landed".into(),
+                wrong: false,
+                unreadable: true,
+            });
+        }
         if !v.found {
             return Some(Unverified {
                 shows: "no text field is on screen".into(),
@@ -143,6 +158,7 @@ impl Verify {
                     "the screen moved away from the field; `phonedriver snapshot` shows what is there"
                         .into(),
                 wrong: false,
+                unreadable: false,
             });
         }
         if let Some(other) = v.focus_elsewhere {
@@ -152,6 +168,7 @@ impl Verify {
                     "focus is on @{other}, not {name}, so the text went there; tap {name} and type again"
                 ),
                 wrong: true,
+                unreadable: false,
             });
         }
         let Some(value) = v.value.as_deref() else {
@@ -160,6 +177,7 @@ impl Verify {
                 shows: format!("{name} shows no text"),
                 hint: "the text may not have landed (type again, or `--mode keys`), or the field does not expose its text; `phonedriver screenshot` shows what it displays".into(),
                 wrong: false,
+                unreadable: false,
             });
         };
         let (got, wanted) = (value.chars().count(), want.chars().count());
@@ -168,6 +186,7 @@ impl Verify {
                 shows: format!("{name} holds {got} characters, not {wanted}"),
                 hint: "the field kept a different number of characters than typed".into(),
                 wrong: false,
+                unreadable: false,
             });
         }
         let ok = match &self.expect {
@@ -211,7 +230,12 @@ impl Verify {
                 Expect::Exactly(t) => plain(value) != plain(t),
                 Expect::Appended { text, .. } => !plain(value).ends_with(&plain(text)),
             };
-        Some(Unverified { shows, hint, wrong })
+        Some(Unverified {
+            shows,
+            hint,
+            wrong,
+            unreadable: false,
+        })
     }
 }
 
@@ -278,6 +302,7 @@ mod tests {
             secure: false,
             mode: Some("paste"),
             submitted: false,
+            blind: false,
         }
     }
 

@@ -902,6 +902,7 @@ impl Actor {
                     secure,
                     mode: Some("set"),
                     submitted: false,
+                    blind: false,
                 };
                 self.finish(
                     s,
@@ -924,6 +925,7 @@ impl Actor {
             } => {
                 let chosen = mode.is_some();
                 let mut brought = String::new();
+                let mut blind = false;
                 let (field, tap_at): (Option<Element>, Option<Point>) = match &into {
                     Some(t) => {
                         let found = match self.resolve_target(s, t).await {
@@ -982,8 +984,11 @@ impl Actor {
                         } else {
                             // Chrome, a tap on Wikipedia's search icon while the page loaded: no field took focus,
                             // and the text was pasted into nothing and reported as typed.
+                            // iOS ASWebAuthenticationSession: the sign-in page and its keyboard are drawn by another
+                            // process, the app's tree is empty, and neither the focus nor the keyboard can be read.
                             let now = self.fresh(s).await?;
-                            if now.header.keyboard.is_none() && focused(&now).is_none() {
+                            blind = now.elements.iter().all(|e| e.source == Source::Ocr);
+                            if !blind && now.header.keyboard.is_none() && focused(&now).is_none() {
                                 return Err(Error::NotFocused {
                                     fields: now
                                         .elements
@@ -1179,6 +1184,7 @@ impl Actor {
                         text: text.clone(),
                     }
                 };
+                let blind = blind || field.as_ref().is_some_and(|f| f.source == Source::Ocr);
                 let field_ref = field.map(|f| f.r#ref);
                 let verify = Verify {
                     field: field_ref,
@@ -1186,6 +1192,7 @@ impl Actor {
                     secure,
                     mode: Some(mode_name(mode)),
                     submitted: submit,
+                    blind,
                 };
                 let rekey = !chosen
                     && !secure
