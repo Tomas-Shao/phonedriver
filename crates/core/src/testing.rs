@@ -53,6 +53,7 @@ pub struct FakeDevice {
     info: DeviceInfo,
     trees: Mutex<Vec<RawTree>>,
     calls: Mutex<Vec<Call>>,
+    recorded_at: Mutex<Vec<(Call, std::time::Instant)>>,
     clipboard: Mutex<Option<String>>,
     foreground: Mutex<Option<AppId>>,
     url_handler: Mutex<Option<AppId>>,
@@ -116,6 +117,7 @@ impl FakeDevice {
             },
             trees: Mutex::new(trees.into_iter().rev().collect()),
             calls: Mutex::new(Vec::new()),
+            recorded_at: Mutex::new(Vec::new()),
             clipboard: Mutex::new(None),
             foreground: Mutex::new(None),
             url_handler: Mutex::new(None),
@@ -410,6 +412,11 @@ impl FakeDevice {
         lock(&self.calls).clone()
     }
 
+    /// The calls `record` took, with when each came.
+    pub fn timed_calls(&self) -> Vec<(Call, std::time::Instant)> {
+        lock(&self.recorded_at).clone()
+    }
+
     pub fn emit(&self, event: DeviceEvent) {
         let _ = self.events.send(event);
     }
@@ -424,6 +431,7 @@ impl FakeDevice {
     }
 
     fn record(&self, call: Call) -> Result<()> {
+        lock(&self.recorded_at).push((call.clone(), std::time::Instant::now()));
         lock(&self.calls).push(call);
         Ok(())
     }

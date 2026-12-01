@@ -4345,6 +4345,145 @@ async fn a_launch_leaves_the_last_apps_ocr_behind() {
 }
 
 #[cfg(target_os = "macos")]
+fn hollow_form() -> (Arc<FakeSource>, Arc<FakeDevice>) {
+    let hollow = || tree_of("com.example.app", &[]);
+    FakeSource::of(
+        FakeDevice::new((0..8).map(|_| hollow()).collect()).with_screenshot(
+            phonedriver_core::device::Image {
+                width: 603,
+                height: 1311,
+                format: phonedriver_core::device::ImageFormat::Png,
+                bytes: std::fs::read(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../testbeds/ios/screenshots/text.png"
+                ))
+                .unwrap(),
+            },
+        ),
+    )
+}
+
+/// The iOS web sign-in sheet: `type --into Email` pasted, and the field the other process drew stayed empty. Keys
+/// typed one by one landed.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn typing_into_text_read_from_pixels_types_key_by_key() {
+    let (source, fake) = hollow_form();
+    let (d, _home) = daemon(source);
+    ok(
+        &d,
+        "default",
+        "act",
+        act_with(json!({"kind": "type", "text": "abc", "into": {"text": "Plain"}})),
+    )
+    .await;
+    let texts: Vec<_> = fake
+        .calls()
+        .into_iter()
+        .filter(|c| matches!(c, Call::Text(_)))
+        .collect();
+    assert_eq!(
+        texts,
+        [Call::Text(TextInput::Keystrokes("abc".into()))],
+        "{texts:?}"
+    );
+}
+
+/// The same sheet: `type --secret --into Password` tapped the field and typed at once, before the page had moved
+/// the focus there; the field kept one character of eight, and the next field got the first character of its text.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn typing_into_text_read_from_pixels_waits_for_the_screen_after_the_focus_tap() {
+    let (source, fake) = hollow_form();
+    let (d, _home) = daemon(source);
+    ok(
+        &d,
+        "default",
+        "act",
+        act_with(json!({"kind": "type", "text": "abc", "into": {"text": "Plain"}})),
+    )
+    .await;
+    let calls = fake.timed_calls();
+    let tapped = calls
+        .iter()
+        .find(|(c, _)| matches!(c, Call::Gesture(_)))
+        .map(|(_, t)| *t)
+        .unwrap();
+    let typed = calls
+        .iter()
+        .find(|(c, _)| matches!(c, Call::Text(_)))
+        .map(|(_, t)| *t)
+        .unwrap();
+    assert!(
+        typed.duration_since(tapped) >= Duration::from_millis(400),
+        "typed {:?} after the tap",
+        typed.duration_since(tapped)
+    );
+}
+
+/// The same sheet in a replay: `tap "Password"` came while the page had drawn its heading and not yet its fields,
+/// and failed at once (1 replay in 3).
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_tap_on_a_screen_with_no_element_list_waits_for_its_text_to_be_drawn() {
+    let (source, fake) = hollow_form();
+    let not_drawn = || Error::Unsupported {
+        op: phonedriver_core::error::Op::Ocr,
+        reason: "not drawn yet",
+    };
+    fake.fail_screenshots(vec![not_drawn(), not_drawn()]);
+    let (d, _home) = daemon(source);
+    let frames = fake.clone();
+    let pusher = tokio::spawn(async move {
+        for seq in 1..100 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            frames.push_frame(big_frame(seq));
+        }
+    });
+    ok(
+        &d,
+        "default",
+        "act",
+        act_with(json!({"kind": "tap", "target": {"text": "Password"}})),
+    )
+    .await;
+    pusher.abort();
+    assert!(
+        fake.calls().iter().any(|c| matches!(c, Call::Gesture(_))),
+        "{:?}",
+        fake.calls()
+    );
+}
+
+/// The same sheet in a replay: a saved `type --secret --into Password` was refused, since text read from pixels is
+/// no password field. Text that names a password is taken as its field; any other text still is not.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_replayed_secret_goes_into_text_read_from_pixels_only_when_it_names_a_password() {
+    let replayed = |into: &str| {
+        json!({"action": {"kind": "type", "text": "hunter2-p", "into": {"text": into}, "secret": true},
+               "secret_field_only": true})
+    };
+    let (source, fake) = hollow_form();
+    let (d, _home) = daemon(source);
+    let e = err(&d, "default", "act", replayed("Plain")).await;
+    assert!(
+        e.message
+            .contains("only into a password or one-time code field"),
+        "{e:?}"
+    );
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+    ok(&d, "default", "act", replayed("Password")).await;
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|c| matches!(c, Call::Text(TextInput::Keystrokes(t)) if t == "hunter2-p")),
+        "{:?}",
+        fake.calls()
+    );
+}
+
+#[cfg(target_os = "macos")]
 fn hollow_with_text() -> (Arc<FakeSource>, Arc<FakeDevice>) {
     let hollow = || tree_of("com.example.app", &[]);
     FakeSource::of(
@@ -5845,6 +5984,24 @@ async fn tapping_a_row_whose_center_is_under_a_floating_toolbar_is_off_screen_wi
         3,
         "a bar button outside any list is never under a toolbar (iOS 26 contact card)"
     );
+}
+
+/// An iOS 26 app whose `Toolbar` is the whole screen (402x874 on an iPhone 17) and holds the floating tab bar: every
+/// row of its list was "under the Toolbar", and `tap Settings` refused with the row in plain sight.
+#[tokio::test(start_paused = true)]
+async fn a_toolbar_that_holds_the_whole_list_covers_none_of_its_rows() {
+    let json = r#"{"windows":[{"id":1,"type":"application","package":"com.example","bounds":[0,0,360,800]}],"nodes":[
+        {"p":-1,"w":1,"cls":"android.widget.FrameLayout","b":[0,0,360,800],"f":"vVe"},
+        {"p":0,"w":1,"cls":"androidx.recyclerview.widget.RecyclerView","b":[0,90,360,800],"f":"vVeS","a":["scroll_down"]},
+        {"p":1,"w":1,"cls":"android.widget.Button","text":"Settings","b":[0,500,360,560],"f":"vVe","a":["tap"]},
+        {"p":0,"w":1,"cls":"androidx.appcompat.widget.Toolbar","desc":"Toolbar","b":[0,0,360,800],"f":"vVe"},
+        {"p":3,"w":1,"cls":"android.widget.Button","text":"Home","b":[10,720,90,780],"f":"vVe","a":["tap"]}]}"#;
+    let tree = RawTree::from_android_json(json, Scale { density: 1.0 }).unwrap();
+    let (source, fake) = FakeSource::with(vec![tree]);
+    let (d, _home) = daemon(source);
+    ok(&d, "default", "snapshot", json!({})).await;
+    ok(&d, "default", "act", tap_text("Settings")).await;
+    assert_eq!(fake.calls().len(), 1, "{:?}", fake.calls());
 }
 
 fn toolbar_list(row_top: i32, label: &str) -> RawTree {

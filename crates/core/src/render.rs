@@ -231,13 +231,11 @@ impl Rendered {
         let e = &self.elements[i];
         // Only content that scrolls slides under a bar; a bar's own neighbor (the back button iOS 26 draws over the
         // contact card's top "Toolbar") is on top of it.
-        let scrolls = self.ancestors(i).any(|a| {
+        let list = self.ancestors(i).find(|&a| {
             let p = &self.elements[a];
             p.role == Role::List || p.actions.intersects(crate::element::Actions::SCROLL)
-        });
-        if !scrolls {
-            return None;
-        }
+        })?;
+        let list = self.elements[list].bounds;
         let c = e.bounds.center();
         let web = self
             .ancestors(i)
@@ -257,6 +255,7 @@ impl Rendered {
                 && (b.bounds.y..=b.bounds.y + b.bounds.h).contains(&c.y)
                 && !self.ancestors(i).any(|a| a == *j)
                 && !self.ancestors(*j).any(|a| a == i)
+                && !b.bounds.contains(list)
         })?;
         let screen_h = self.header.device.as_ref().map_or(0.0, |d| d.screen.h);
         let toward = if bar.1.bounds.center().y > screen_h / 2.0 {

@@ -1,7 +1,7 @@
 //! What one named session remembers about one device: its refs and the last screen it was shown.
 
 use phonedriver_core::diff::{Change, DiffOrFull, diff_below};
-use phonedriver_core::element::{Actions, Element, Ref, Role};
+use phonedriver_core::element::{Actions, Element, Ref, Role, Source};
 use phonedriver_core::error::{Category, Direction, Error};
 use phonedriver_core::geometry::{Point, Rect};
 use phonedriver_core::refs::RefTable;
@@ -660,6 +660,11 @@ fn find_text(
     for whole in [true, false] {
         let mut labels: Vec<&str> = Vec::new();
         for e in &now.elements {
+            let extra_words = if e.source == Source::Ocr {
+                Some(extra_words.map_or(OCR_EXTRA_WORDS, |n| n.min(OCR_EXTRA_WORDS)))
+            } else {
+                extra_words
+            };
             for l in parts(e) {
                 let l_norm = normalize(l);
                 let hit = if whole {
@@ -695,6 +700,10 @@ fn find_text(
 }
 
 const EXTRA_WORDS: usize = 4;
+
+/// A line read from pixels is one text; the one word more is an icon OCR reads in front of a label (`V4 Log in with
+/// email`, iOS ASWebAuthenticationSession).
+const OCR_EXTRA_WORDS: usize = 1;
 
 /// A search text that is a phone number: digits, perhaps with `+-(). `, six or more of them.
 fn phone_number(text: &str) -> bool {
@@ -784,6 +793,48 @@ mod tests {
         Session::default()
             .resolve(&text(target), &now)
             .map(|r| r.line.unwrap_or_default())
+    }
+
+    fn read_from_pixels(lines: &[&str]) -> Rendered {
+        let mut now = screen(&[]);
+        let boxes = lines
+            .iter()
+            .enumerate()
+            .map(|(i, t)| phonedriver_core::ocr::TextBox {
+                text: (*t).into(),
+                bounds: phonedriver_core::geometry::Rect {
+                    x: 20.0,
+                    y: 100.0 + 60.0 * i as f32,
+                    w: 300.0,
+                    h: 30.0,
+                },
+                confidence: 1.0,
+            })
+            .collect();
+        let mut next = 0;
+        phonedriver_core::ocr::merge(&mut now, boxes, |_| {
+            next += 1;
+            Ref(next)
+        });
+        now
+    }
+
+    /// An iOS sign-in page read from its pixels, the keyboard over its button: `tap "Sign in"` tapped the heading
+    /// `Sign in to your account`. A line of text that holds the words among others is another text; the one word
+    /// more that OCR reads from an icon in front of a button's label (`V4 Log in with email`) still matches.
+    #[test]
+    fn text_read_from_pixels_matches_a_line_with_at_most_one_word_more() {
+        let now = read_from_pixels(&["Sign in to your account", "V4 Log in with email"]);
+        let s = Session::default();
+        assert!(matches!(
+            s.seek(&text("Sign in"), &now, None, true),
+            Err(Error::NotFound { .. })
+        ));
+        assert!(s.seek(&text("Log in with email"), &now, None, true).is_ok());
+        assert!(
+            s.seek(&text("Sign in to your account"), &now, None, true)
+                .is_ok()
+        );
     }
 
     fn sought(labels: &[&str], target: &str) -> Result<String, Error> {

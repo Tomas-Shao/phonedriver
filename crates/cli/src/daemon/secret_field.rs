@@ -145,6 +145,13 @@ fn names_a_code(text: &str, whole_label: bool) -> bool {
     })
 }
 
+/// Text read from a screen's pixels that names a password field: the label a sign-in page draws in or beside it.
+pub fn names_a_password(e: &Element) -> bool {
+    e.label
+        .as_deref()
+        .is_some_and(|l| l.to_lowercase().split_whitespace().any(|w| w == "password"))
+}
+
 /// Why plain text must not go into this field: a password field, or a text field whose label, hint or id names a
 /// one-time code. The element model has no autofill hint or input type, so the words are all there is.
 pub fn kind(e: &Element) -> Option<SecretKind> {

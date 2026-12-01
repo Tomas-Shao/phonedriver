@@ -33,8 +33,25 @@ impl Actor {
                 beside_bar: false,
             });
         }
-        let now = self.fresh(s).await?;
-        s.resolve(target, &now)
+        let mut now = self.fresh(s).await?;
+        let deadline = Instant::now() + Config::action().timeout;
+        loop {
+            // iOS ASWebAuthenticationSession: a page read only from its pixels draws its heading before its fields.
+            let blind = now.elements.iter().all(|e| e.source == Source::Ocr);
+            match s.resolve(target, &now) {
+                Err(Error::NotFound { .. }) if blind => {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if tokio::time::timeout(left, self.next_change())
+                        .await
+                        .is_err()
+                    {
+                        return s.resolve(target, &now);
+                    }
+                    now = self.fresh(s).await?;
+                }
+                found => return found,
+            }
+        }
     }
 
     /// Wakes a dark screen, swipes a swipe-only lock screen away, and refuses a PIN lock (architecture 6.3).
@@ -1003,6 +1020,7 @@ impl Actor {
                         }
                     }
                 };
+                let blind = blind || field.as_ref().is_some_and(|f| f.source == Source::Ocr);
                 // A paste in hidden mode still raises the system's clipboard toast on the phone's own screen ("Settings
                 // is accessing the clipboard", HONOR X8, Android 13), so a native field there is set instead. A web
                 // field keeps paste: set on a WebView falls back to select-all and paste over what it holds.
@@ -1017,8 +1035,11 @@ impl Actor {
                 let can_set = device.info().capabilities.contains(Capabilities::TEXT_SET);
                 let masked = secret || field.as_ref().is_some_and(is_secure);
                 let whole = into.is_some() && !append;
+                // iOS ASWebAuthenticationSession: a paste left the field the other process drew empty; keys landed.
                 let mode = mode.unwrap_or(if hidden && native && can_set && (whole || !masked) {
                     TypeMode::Set
+                } else if blind {
+                    TypeMode::Keys
                 } else {
                     TypeMode::Paste
                 });
@@ -1043,9 +1064,11 @@ impl Actor {
                     });
                 }
                 if p.secret_field_only
-                    && !field
-                        .as_ref()
-                        .is_some_and(|f| is_secure(f) || secret_field::kind(f).is_some())
+                    && !field.as_ref().is_some_and(|f| {
+                        is_secure(f)
+                            || secret_field::kind(f).is_some()
+                            || (f.source == Source::Ocr && secret_field::names_a_password(f))
+                    })
                 {
                     let which = field.as_ref().map_or_else(
                         || "no field has focus".to_string(),
@@ -1087,7 +1110,11 @@ impl Actor {
                         },
                         _ => at,
                     };
+                    let tapped = self.now();
                     device.gesture(gesture::tap(at, 1, None)).await?;
+                    if blind {
+                        self.settle(Config::action(), tapped).await;
+                    }
                     let in_page = field
                         .as_ref()
                         .is_some_and(|f| s.last.as_ref().is_some_and(|l| l.in_web_view(f.r#ref)));
@@ -1184,7 +1211,6 @@ impl Actor {
                         text: text.clone(),
                     }
                 };
-                let blind = blind || field.as_ref().is_some_and(|f| f.source == Source::Ocr);
                 let field_ref = field.map(|f| f.r#ref);
                 let verify = Verify {
                     field: field_ref,
