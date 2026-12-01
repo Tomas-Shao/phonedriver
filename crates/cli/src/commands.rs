@@ -2778,6 +2778,82 @@ impl Replay {
         Ok(())
     }
 
+    /// Taps the system prompt in front when a step of the file answers it (see [`answers_prompt`]): its index and
+    /// what it did.
+    async fn answer(
+        &self,
+        client: &mut Client,
+        act: &(dyn Fn(Value) -> Value + Sync),
+        with: &(dyn Fn(Value) -> Value + Sync),
+        answers: &[usize],
+    ) -> Option<(usize, String)> {
+        if answers.is_empty() {
+            return None;
+        }
+        let screen = client.call("snapshot", with(json!({}))).await.ok()?;
+        if screen["header"]["alerts"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+        {
+            return None;
+        }
+        let text = screen["text"].as_str().unwrap_or_default();
+        let &i = answers.iter().find(|&&i| {
+            self.steps[i]["params"]["action"]["target"]["text"]
+                .as_str()
+                .is_some_and(|t| text.contains(&format!("\"{t}\"")))
+        })?;
+        let step = &self.steps[i];
+        let r = Replay::act(
+            client,
+            act,
+            step["params"]["action"].clone(),
+            &step["on"],
+            None,
+            None,
+        )
+        .await
+        .ok()?;
+        Some((i, r["summary"].as_str().unwrap_or("answered").to_string()))
+    }
+
+    /// A wait cut in slices, with the prompts the file answers tapped between them.
+    async fn wait_answering(
+        &self,
+        client: &mut Client,
+        act: &(dyn Fn(Value) -> Value + Sync),
+        with: &(dyn Fn(Value) -> Value + Sync),
+        answers: &[usize],
+        params: Value,
+        answered: &mut Vec<(usize, String)>,
+    ) -> Result<Value, Failure> {
+        let total = params["timeout_ms"].as_u64().unwrap_or(0);
+        if answers.is_empty() || total <= PROMPT_CHECK_MS {
+            return client.call("wait", with(params)).await;
+        }
+        let started = std::time::Instant::now();
+        loop {
+            let left = total.saturating_sub(started.elapsed().as_millis() as u64);
+            let mut slice = params.clone();
+            slice["timeout_ms"] = json!(left.clamp(1, PROMPT_CHECK_MS));
+            match client.call("wait", with(slice)).await {
+                Err(Failure::Rpc(e)) if e.code == TIMEOUT && left > PROMPT_CHECK_MS => {
+                    answered.extend(self.answer(client, act, with, answers).await);
+                }
+                Err(Failure::Rpc(mut e)) if e.code == TIMEOUT => {
+                    if let Some((_, rest)) = e.message.split_once(" ms ") {
+                        e.message = format!(
+                            "timed out after {} ms {rest}",
+                            started.elapsed().as_millis()
+                        );
+                    }
+                    return Err(Failure::Rpc(e));
+                }
+                other => return other,
+            }
+        }
+    }
+
     pub async fn play(
         &self,
         client: &mut Client,
@@ -2808,9 +2884,25 @@ impl Replay {
         let mut typed = Vec::new();
         let mut done = Vec::new();
         let (mut kept, mut same, mut unread, mut skipped) = (0u64, 0u64, 0u64, 0u64);
+        let answers: Vec<usize> = (0..total)
+            .filter(|&i| answers_prompt(&self.steps[i]))
+            .collect();
+        let mut answered: Vec<(usize, String)> = Vec::new();
         for (i, step) in self.steps.iter().enumerate().skip(self.from - 1) {
             let mut hint = None;
             crate::client::doing(format!("step {} of {total}", i + 1));
+            if answers.contains(&i) && answered.iter().any(|(j, _)| *j == i) {
+                done.push(format!(
+                    "{}. {}: done earlier, when its prompt showed up",
+                    i + 1,
+                    Replay::describe(step)
+                ));
+                continue;
+            }
+            let notes = answered.len();
+            if !answers.contains(&i) {
+                answered.extend(self.answer(client, act, with, &answers).await);
+            }
             let outcome = match (step["manual"].as_str(), step["method"].as_str()) {
                 (Some(what), _) => Err(refused(what)),
                 (None, Some("act")) => match with_secret(&step["params"]["action"]) {
@@ -2829,7 +2921,12 @@ impl Replay {
                         Err(refused(&why.message()))
                     }
                 },
-                (None, Some(method @ ("wait" | "check" | "shell" | "setting" | "app"))) => {
+                (None, Some("wait")) => {
+                    let params = own_params(&step["params"]);
+                    self.wait_answering(client, act, with, &answers, params, &mut answered)
+                        .await
+                }
+                (None, Some(method @ ("check" | "shell" | "setting" | "app"))) => {
                     client.call(method, with(own_params(&step["params"]))).await
                 }
                 (None, Some("files")) => {
@@ -2902,6 +2999,9 @@ impl Replay {
                             .await);
                     }
                 }
+            }
+            for (_, what) in &answered[notes..] {
+                line.push_str(&format!(" · answered a system prompt: {what}"));
             }
             done.push(line);
         }
@@ -3088,6 +3188,9 @@ impl Replay {
 /// after the failure matched the kept one. The app's log of that replay has `Davey! duration=2370ms` (and 2584 ms
 /// in the replay before it): the app drew nothing for longer than the wait, so its last picture was one from
 /// before the change.
+/// How often a wait looks for a system prompt that a step of the file answers.
+const PROMPT_CHECK_MS: u64 = 3000;
+const TIMEOUT: i32 = -32013;
 const LOOK_AGAIN: std::time::Duration = std::time::Duration::from_millis(250);
 const STILL_FOR: std::time::Duration = std::time::Duration::from_secs(3);
 const LOOK_FOR: std::time::Duration = std::time::Duration::from_secs(5);
@@ -3777,6 +3880,17 @@ fn run_daemon(trace: TraceOptions) -> ExitCode {
             }
         }
     })
+}
+
+/// A step that answers a system prompt wherever it shows up in a replay: optional, a tap on text, saved over another
+/// app's screen. The prompt may come before or after where the step was saved (iOS asks for notifications when an app
+/// first asks, which a fresh install reaches at a different point from run to run).
+fn answers_prompt(step: &Value) -> bool {
+    step["optional"] == true
+        && step["method"] == "act"
+        && step["on"]["over"] == true
+        && step["params"]["action"]["kind"] == "tap"
+        && step["params"]["action"]["target"]["text"].is_string()
 }
 
 #[cfg(test)]

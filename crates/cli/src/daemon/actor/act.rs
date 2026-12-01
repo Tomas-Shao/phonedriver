@@ -459,6 +459,12 @@ impl Actor {
                 let approved = self
                     .guard_tap(s, &consent, &target, found.as_ref(), at)
                     .await?;
+                let prompt = s
+                    .last
+                    .as_ref()
+                    .and_then(|l| l.header.alerts.first().cloned())
+                    .filter(|a| a.package == "com.apple.springboard")
+                    .filter(|_| p.settle && count.is_none() && long.is_none());
                 let started = self.begin_action();
                 let t = Instant::now();
                 let sent = self
@@ -497,6 +503,24 @@ impl Actor {
                 let r = self
                     .finish(s, p.settle, cfg, started, summary.clone(), None, None)
                     .await?;
+                // iOS 27's notification prompt drops a tap that lands while it is still sliding in.
+                let ignored = prompt.is_some_and(|before| {
+                    s.last
+                        .as_ref()
+                        .is_some_and(|l| l.header.alerts.first() == Some(&before))
+                });
+                if ignored {
+                    tokio::time::sleep(PROMPT_RETAP).await;
+                    let started = self.begin_action();
+                    self.watching(device.gesture(gesture::tap(at, 1, None)))
+                        .await?;
+                    let summary =
+                        format!("{summary}, then again: the prompt ignored the first tap");
+                    return self
+                        .finish(s, p.settle, cfg, started, summary, None, None)
+                        .await
+                        .map(landed);
+                }
                 let ripple_only = r.settled
                     && r.changed
                     && r.observation.kind == Kind::Diff
@@ -1286,7 +1310,11 @@ impl Actor {
                         Some(verify.clone()),
                     )
                     .await?;
-                if second.verified != Some(false) || !field_empty(s.last.as_ref(), field_ref) {
+                let read_empty = s.last.as_ref().zip(field_ref).is_some_and(|(n, r)| {
+                    n.index_of(r)
+                        .is_some_and(|i| n.elements[i].value.as_deref().is_none_or(str::is_empty))
+                });
+                if second.verified != Some(false) || !read_empty {
                     return Ok(second);
                 }
                 // An Android WebView sign-in page (SM-S921B, 3 replays in 4): the field was focused in the tree, no

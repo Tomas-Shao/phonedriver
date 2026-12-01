@@ -235,6 +235,43 @@ static CGFloat PUStatusBarBottom(CGFloat width)
     return bottoms[key].doubleValue;
 }
 
+// The nodes say nothing an agent can act on: no text, hint or action outside the root and the keyboard's window
+// (its autofill bar's `Passwords` is outside the keyboard), as `tidy` in map.rs drops that window.
+static BOOL PUHollow(NSArray<NSDictionary *> *nodes)
+{
+    NSInteger window = -1;
+    for (NSUInteger i = 0; i < nodes.count; i++) {
+        if (![nodes[i][@"cls"] isEqualToString:@"XCUIElementTypeKeyboard"]) continue;
+        NSInteger w = (NSInteger)i;
+        while ([nodes[w][@"p"] integerValue] > 0) w = [nodes[w][@"p"] integerValue];
+        window = w;
+        break;
+    }
+    for (NSUInteger i = 0; i < nodes.count; i++) {
+        NSDictionary *n = nodes[i];
+        if ([n[@"p"] integerValue] < 0) continue;
+        BOOL inWindow = NO;
+        for (NSInteger a = (NSInteger)i; a >= 0 && !inWindow; a = [nodes[a][@"p"] integerValue]) inWindow = a == window;
+        if (!inWindow && (n[@"text"] || n[@"hint"] || n[@"a"])) return NO;
+    }
+    return YES;
+}
+
+// ASWebAuthenticationSession and SFSafariViewController draw their page in SafariViewService, so the app's own tree
+// is empty while the sign-in page is up (iPhone 17 Simulator, iOS 27.0). Asking for that service's state took 0.3 to
+// 2.4 ms there; asking for an app that never ran took 8 s, so it is asked only for a screen the app shows nothing of.
+// With the sheet up the service was at times reported in the background (state 3), so that state counts too.
+static void PUAddWebSheet(NSInteger maxDepth, CGRect screen, PUWalk *walk, NSMutableArray *nodes)
+{
+    static XCUIApplication *service;
+    if (!service) service = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.SafariViewService"];
+    if (service.state < XCUIApplicationStateRunningBackground) return;
+    Class<PUAccessibilityElementClass> elements = (Class<PUAccessibilityElementClass>)NSClassFromString(@"XCAccessibilityElement");
+    id<XCAccessibilityElement> element = [elements elementWithProcessIdentifier:service.processID];
+    id<XCElementSnapshot> root = PURead(element, maxDepth, nil);
+    if (root) PUFlatten(root, -1, 0, screen, walk, nodes);
+}
+
 static XCUIApplication *PULast;
 
 XCUIApplication *PULastApplication(void)
@@ -268,6 +305,7 @@ NSDictionary *PUSnapshot(NSInteger maxDepth, NSError **error)
     PUWalk walk = {.maxDepth = maxDepth};
     NSMutableArray *nodes = [NSMutableArray arrayWithCapacity:256];
     PUFlatten(root, -1, 0, root.frame, &walk, nodes);
+    if (PUHollow(nodes)) PUAddWebSheet(maxDepth, root.frame, &walk, nodes);
     NSMutableDictionary *reply = [@{@"app": @{@"bundle_id": app.bundleID ?: @"", @"pid": @(pid)}, @"nodes": nodes} mutableCopy];
     if (walk.cut) reply[@"cut"] = @YES;
     NSArray *alerts = PUSpringboardAlerts();

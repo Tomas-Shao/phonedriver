@@ -459,7 +459,12 @@ fn node(
             };
             (label, value)
         }
-        Platform::Ios => (text.or(desc), state.or(range_text)),
+        Platform::Ios => {
+            let placeholder = flags.contains(NodeFlags::EDITABLE)
+                && state.is_some()
+                && state.as_deref() == n.hint.as_deref();
+            (text.or(desc), state.filter(|_| !placeholder).or(range_text))
+        }
     };
 
     let label = label.map(one_line).filter(|s| !s.is_empty());
@@ -848,6 +853,21 @@ mod tests {
             node(r#""scroll_down","scroll_fwd","scroll_right""#),
             Actions::SCROLL_DOWN | Actions::SCROLL_RIGHT
         );
+    }
+
+    /// XCUITest gives an empty field's placeholder as its value: on an iOS sign-in page `Email` held `Email`, so
+    /// `type --into Email` took it for text to replace, tapped the field's far end to clear it, and hit the app's
+    /// floating button there.
+    #[test]
+    fn an_ios_field_whose_value_is_its_placeholder_is_empty() {
+        let json = r#"{"app":{"bundle_id":"com.example","pid":7},"nodes":[
+            {"p":-1,"cls":"XCUIElementTypeApplication","b":[0,0,402,874],"f":"vVe"},
+            {"p":0,"cls":"XCUIElementTypeTextField","text":"Email","sd":"Email","hint":"Email","b":[24,428,380,478],"f":"vVeEF","a":["tap"]},
+            {"p":0,"cls":"XCUIElementTypeTextField","text":"Name","sd":"Ada","hint":"Name","b":[24,500,380,550],"f":"vVeE","a":["tap"]}
+        ]}"#;
+        let t = RawTree::from_ios_json(json).unwrap();
+        assert_eq!(t.nodes[1].value, None);
+        assert_eq!(t.nodes[2].value.as_deref(), Some("Ada"));
     }
 
     #[test]

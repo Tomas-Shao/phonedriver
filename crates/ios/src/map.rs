@@ -177,23 +177,33 @@ fn tidy(reply: &mut Value) {
             drop[i] = true;
         }
     }
-    if let Some(k) = nodes
-        .iter()
-        .position(|n| n["cls"] == "XCUIElementTypeKeyboard")
-    {
-        let mut window = k;
-        while let Some(p) = parent(&nodes[window]).filter(|&p| p != 0) {
-            window = p;
-        }
-        for (i, dropped) in drop.iter_mut().enumerate() {
-            let mut at = Some(i);
-            while let Some(a) = at {
-                if a == window {
-                    *dropped = i != k;
-                    break;
-                }
-                at = parent(&nodes[a]);
+    let keyboards: Vec<usize> = (0..nodes.len())
+        .filter(|&i| nodes[i]["cls"] == "XCUIElementTypeKeyboard")
+        .collect();
+    if let Some(&k) = keyboards.first() {
+        let mut top = nodes[k]["b"][1].as_f64();
+        for &kb in &keyboards {
+            let mut window = kb;
+            while let Some(p) = parent(&nodes[window]).filter(|&p| parent(&nodes[p]).is_some()) {
+                window = p;
             }
+            for (i, dropped) in drop.iter_mut().enumerate() {
+                let mut at = Some(i);
+                while let Some(a) = at {
+                    if a == window {
+                        *dropped = i != k;
+                        let control = nodes[i]["text"].is_string() || nodes[i]["a"].is_array();
+                        if let Some(y) = nodes[i]["b"][1].as_f64().filter(|_| control && i != k) {
+                            top = Some(top.map_or(y, |t| t.min(y)));
+                        }
+                        break;
+                    }
+                    at = parent(&nodes[a]);
+                }
+            }
+        }
+        if let Some(top) = top {
+            nodes[k]["b"][1] = top.into();
         }
         nodes[k]["p"] = 0.into();
     }
@@ -723,6 +733,62 @@ mod tests {
             kb.bounds
         );
         assert_eq!(kb.bounds.y + kb.bounds.h, 874.0);
+    }
+
+    /// A web page's keyboard has a bar above the keys (Previous, Next, Done): a tap on the Password field under that
+    /// bar landed on the bar, the Email field kept the focus, and the password went into it. The keyboard's window
+    /// reaches up to its highest control.
+    #[test]
+    fn the_keyboard_window_reaches_up_to_the_bar_above_the_keys() {
+        let reply = json!({"app": {"bundle_id": "x", "pid": 1}, "nodes": [
+            {"p": -1, "cls": "XCUIElementTypeApplication", "b": [0, 0, 402, 874], "f": "vVe"},
+            {"p": 0, "cls": "XCUIElementTypeWindow", "b": [0, 0, 402, 874], "f": "vVe"},
+            {"p": 1, "cls": "XCUIElementTypeToolbar", "text": "Toolbar", "b": [0, 498, 402, 546], "f": "vVe"},
+            {"p": 2, "cls": "XCUIElementTypeButton", "text": "Done", "b": [330, 502, 390, 542], "f": "vVe", "a": ["tap"]},
+            {"p": 1, "cls": "XCUIElementTypeKeyboard", "b": [0, 583, 402, 874], "f": "vVe"}
+        ]});
+        let tree = raw_tree(&reply, SCREEN).unwrap();
+        let kb = tree
+            .windows
+            .iter()
+            .find(|w| w.kind == "input_method")
+            .unwrap();
+        assert!(kb.bounds.y <= 498.0, "{:?}", kb.bounds);
+    }
+
+    /// The sign-in sheet's tree is a second root after the app's, and each holds the keyboard's window: the keys of
+    /// the second (`q`, `w`, the `Done` bar) were listed as buttons of the page.
+    #[test]
+    fn a_second_roots_keyboard_window_is_dropped_too() {
+        let reply = json!({"app": {"bundle_id": "x", "pid": 1}, "nodes": [
+            {"p": -1, "cls": "XCUIElementTypeApplication", "b": [0, 0, 402, 874], "f": "vVe"},
+            {"p": 0, "cls": "XCUIElementTypeWindow", "b": [0, 0, 402, 874], "f": "vVe"},
+            {"p": 1, "cls": "XCUIElementTypeKeyboard", "b": [0, 574, 402, 874], "f": "vVe"},
+            {"p": -1, "cls": "XCUIElementTypeApplication", "b": [0, 0, 402, 874], "f": "vVe"},
+            {"p": 3, "cls": "XCUIElementTypeTextField", "text": "Email", "b": [24, 428, 380, 478], "f": "vVeEF", "a": ["tap"]},
+            {"p": 3, "cls": "XCUIElementTypeWindow", "b": [0, 400, 402, 874], "f": "vVe"},
+            {"p": 5, "cls": "XCUIElementTypeButton", "text": "Done", "b": [300, 520, 380, 560], "f": "vVe", "a": ["tap"]},
+            {"p": 5, "cls": "XCUIElementTypeKeyboard", "b": [0, 574, 402, 874], "f": "vVe"},
+            {"p": 7, "cls": "XCUIElementTypeButton", "text": "q", "b": [0, 600, 40, 640], "f": "vVe", "a": ["tap"]}
+        ]});
+        let tree = raw_tree(&reply, SCREEN).unwrap();
+        let labels: Vec<&str> = tree
+            .nodes
+            .iter()
+            .filter_map(|n| n.label.as_deref())
+            .collect();
+        assert!(labels.contains(&"Email"), "{labels:?}");
+        assert!(
+            !labels.contains(&"q") && !labels.contains(&"Done"),
+            "{labels:?}"
+        );
+        assert_eq!(
+            tree.nodes
+                .iter()
+                .filter(|n| n.role == Role::Keyboard)
+                .count(),
+            1
+        );
     }
 
     fn keyboard_reply() -> Value {

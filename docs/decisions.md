@@ -2530,3 +2530,31 @@ The same build on the emulator while its host's disk was busy, where drags moved
 **Evidence.** Red first: `a_name_is_filled_in_the_screen_a_step_was_saved_on_too` (`left: "{{app}}"`), `an_optional_step_that_fails_is_skipped_and_the_replay_goes_on` (`step 1 of 2 ... failed`). Live: one 12-step file, `--var app=...`, replayed on the SM-S921B (`replayed 12 steps in 24.3 s, 2 typed texts verified`, the Samsung Pass step tapped) and on the iPhone 17 Simulator, where that step was skipped after the 5 s a step on a dialog waits (`skipped tap "Cancel": ... the dialog it was saved on is not in front`).
 
 **Limits.** An optional step costs its wait when it is not needed (5 s on a dialog). That iOS run then failed on its own: the password field of the ASWebAuthenticationSession sheet kept 2 of 8 characters, which a screen read only from pixels cannot see (D148, D149). A step's `on.app` saved on the iOS system alert (`com.apple.springboard`) was cleared by hand for Android, where that prompt is shown over the app.
+
+## D153. The iOS runner reads the web sign-in sheet from `com.apple.SafariViewService` (2026-12-01)
+
+**Question.** An app's ASWebAuthenticationSession sheet is drawn by `com.apple.SafariViewService`, not the app. The app's tree under it held nothing but the keyboard, so the sheet was read from pixels (D148, D149): a field's value could not be checked, and the password field kept 2 of 8 characters with nothing to say so.
+
+**Choice.**
+
+- When the front app's tree is hollow (no text, hint or action outside the root and the keyboard's window), the runner also reads SafariViewService's tree, found by `XCAccessibilityElement elementWithProcessIdentifier:` (looked up by name; the class is not exported for linking). It counts while the service runs in the background too: with the sheet up, its state read 3 as often as 4.
+- `tidy` drops every keyboard window but the first, and stretches the kept keyboard up to the bar above its keys (iOS's password bar), so a field behind that bar is under the keyboard.
+- An iOS field whose value equals its placeholder is empty: XCUITest reports the placeholder as the value.
+- D151's last attempt at a web field needs the field read empty, not just missing from the tree.
+
+**Evidence.** Red first: `an_ios_field_whose_value_is_its_placeholder_is_empty`, `a_second_roots_keyboard_window_is_dropped_too`, `the_keyboard_window_reaches_up_to_the_bar_above_the_keys`, `a_web_field_that_is_gone_after_typing_gets_no_last_attempt`. Live, iPhone 17 Simulator (iOS 27.0), the shared sign-in from a fresh install: the sheet's fields read as fields, both typed texts `verified`, 41.5 s, 48.3 s and 36.2 s. A read of the service takes 0.3 to 2.4 ms.
+
+**Limits.** Only SafariViewService is read; another remote view (a share sheet, a payment sheet) stays pixels. The read runs when the app's tree is hollow, so a sheet over an app that still lists elements of its own is missed.
+
+## D154. A prompt that drops a tap is tapped again, and an optional step on a system prompt answers it wherever it shows up (2026-12-01)
+
+**Question.** A fresh install of the sign-in app on the iOS 27.0 Simulator asked for notifications at launch in some replays and after the sign-in in others. At launch, the replay's wait for the first screen timed out behind the prompt (60 s). After the sign-in, the tap on Allow came while the prompt was still sliding in: SpringBoard took no action, the reply said `tapped`, and the next wait timed out.
+
+**Choice.**
+
+- A tap on an element of a SpringBoard alert that leaves that alert in front is sent once more after 500 ms, and the reply says so (`, then again: the prompt ignored the first tap`). Android's permission dialog keeps one tap.
+- A step that is `"optional": true`, a tap on text, and saved over another app (`on.over`) is a standing answer, as XCUITest's interruption monitors are: before each step, and every 3 s of a wait, a replay with such steps reads the screen, and when an alert is in front that shows the step's text, it taps it. The line of the step it ran in says `answered a system prompt: ...`; the answer's own step then says `done earlier, when its prompt showed up`. A wait cut in slices reports its whole time when it times out.
+
+**Evidence.** Red first: `a_tap_a_system_prompt_ignored_is_sent_again` (`left: 1, right: 2`), `an_optional_step_on_a_system_prompt_answers_it_wherever_it_shows_up` (`timed out after 20002 ms`). Live: the shared sign-in with its `wait "Allow"` removed and its Allow tap optional, twice from a fresh install: the prompt in front at launch (`answered a system prompt: tapped @e4 "Allow"`, 48.3 s), then after the sign-in (`tapped @e85 "Allow"`, 36.2 s).
+
+**Limits.** The answer is found by its text in the screen's text, so on a platform whose tree keeps the app's elements under an alert, an app button with the same text as an answer could be taken for it. A replay with answers reads the screen once more per step. Not yet replayed on Android after this change: the SM-S921B was not connected.

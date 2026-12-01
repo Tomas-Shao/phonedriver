@@ -1393,6 +1393,23 @@ async fn a_web_field_that_drops_the_paste_and_the_keys_is_tapped_again_and_gets_
     assert_eq!(taps, 2, "the focus tap and the tap again");
 }
 
+/// iOS, a sign-in sheet that phonedriver could not read after typing: the field was not in the tree, was taken
+/// for empty, and the email went in three times. The last attempt goes only into a field read empty.
+#[tokio::test(start_paused = true)]
+async fn a_web_field_that_is_gone_after_typing_gets_no_last_attempt() {
+    let (source, fake) = FakeSource::with(vec![web_field_tree("")]);
+    fake.on_text(|_| Some(vec![tree_of("com.android.chrome", &["Checkout"])]));
+    let (d, _home) = daemon(source);
+    ok(&d, "default", "snapshot", json!({})).await;
+    ok(&d, "default", "act", web_type("WC2H 7LU")).await;
+    let typed = fake
+        .calls()
+        .into_iter()
+        .filter(|c| matches!(c, Call::Text(_)))
+        .count();
+    assert!(typed <= 2, "{:?}", fake.calls());
+}
+
 fn two_web_fields_tree(notes: &str) -> RawTree {
     let json = format!(
         r#"{{"windows":[{{"id":1,"type":"application","package":"com.apple.mobilesafari","bounds":[0,0,360,800]}}],"nodes":[
@@ -7968,4 +7985,39 @@ async fn a_tap_on_text_a_pager_does_not_show_leaves_the_pager_alone() {
     );
     assert!(fake.calls().is_empty(), "{:?}", fake.calls());
     assert_eq!(started.elapsed(), Duration::ZERO);
+}
+
+/// Seen on the iOS 27.0 Simulator: the notification prompt took a tap on Allow while it was still sliding in, ignored
+/// it, and stayed up until the replay's next wait timed out.
+#[tokio::test(start_paused = true)]
+async fn a_tap_a_system_prompt_ignored_is_sent_again() {
+    let prompt = RawTree::from_android_json(
+        r#"{"windows":[{"id":1,"type":"application","package":"com.apple.springboard","bounds":[0,0,360,800]},
+        {"id":2,"type":"alert","package":"com.apple.springboard","bounds":[40,250,320,600]}],"nodes":[
+        {"p":-1,"w":1,"cls":"android.widget.FrameLayout","b":[0,0,360,800],"f":"vVe"},
+        {"p":-1,"w":2,"cls":"android.widget.TextView","text":"“App” Would Like to Send You Notifications","b":[40,260,320,300],"f":"vVe"},
+        {"p":-1,"w":2,"cls":"android.widget.Button","text":"Allow","b":[40,540,320,590],"f":"vVe","a":["tap"]}]}"#,
+        Scale { density: 1.0 },
+    )
+    .unwrap();
+    let (source, fake) = FakeSource::with(vec![prompt]);
+    let taps = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = taps.clone();
+    fake.on_gesture(move |_| {
+        (counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1)
+            .then(|| vec![tree(&["Hello"])])
+    });
+    let (d, _home) = daemon(source);
+    ok(&d, "default", "snapshot", json!({})).await;
+    let r = ok(
+        &d,
+        "default",
+        "act",
+        json!({"action": {"kind": "tap", "target": {"text": "Allow"}}}),
+    )
+    .await;
+    assert_eq!(taps.load(std::sync::atomic::Ordering::SeqCst), 2, "{r}");
+    assert!(r["summary"].as_str().unwrap().contains("again"), "{r}");
+    let s = ok(&d, "default", "snapshot", json!({})).await;
+    assert!(s.to_string().contains("Hello"), "{s}");
 }

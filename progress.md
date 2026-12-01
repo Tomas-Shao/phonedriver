@@ -4098,3 +4098,10 @@ The owner passed on an AEO audit of phonedriver (an @spreadjam checklist run by 
 ## 2026-12-01 (evening): one saved sign-in for iOS and Android (D152)
 
 - `fill` now fills `on`; `"optional": true` steps that fail are skipped. Red then green as in D152. Shared run: 12 steps; Android passed (24.3 s); iOS skipped the Samsung step as meant, then the sheet's password field kept 2 of 8 characters (no field to read; the real fix is reading `com.apple.SafariViewService`, D149 limits).
+
+## 2026-12-01 (night): the web sign-in sheet read as a tree; system prompts answered wherever they show up (D153, D154)
+
+- The runner reads `com.apple.SafariViewService` when the app's tree is hollow; placeholder values are empty; keyboard windows tidied. Red then green as in D153.
+- The notification prompt came at launch in some fresh-install replays and after the sign-in in others, and once dropped a tap while sliding in. Retap on SpringBoard alerts, and optional system-prompt steps act as standing answers (D154). The shared login file lost its `wait "Allow"`.
+- **Live**: iPhone 17 Simulator, iOS 27.0, fresh install each time: 41.5 s, then 48.3 s (prompt at launch, answered before step 2) and 36.2 s (prompt after sign-in), 12 steps, both typed texts verified.
+- **Not run**: Android, the SM-S921B was not connected. `cargo fmt --check`, `clippy -D warnings` and `cargo test --workspace` passed.

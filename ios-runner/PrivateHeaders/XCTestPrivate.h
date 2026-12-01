@@ -38,6 +38,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (readonly) int processIdentifier;
 @end
 
+// XCAccessibilityElement's class is not exported for linking; it is looked up by name.
+@protocol PUAccessibilityElementClass <NSObject>
++ (id<XCAccessibilityElement>)elementWithProcessIdentifier:(int)pid;
+@end
+
 @interface XCAXClient_iOS : NSObject
 @property (readonly) id<XCUIApplicationProcessTracker> applicationProcessTracker;
 - (NSArray<id<XCAccessibilityElement>> *)activeApplications;
@@ -56,6 +61,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface XCUIApplication (PhonedriverPrivate)
 @property (readonly) NSString *bundleID;
+@property (readonly) int processID;
 @property (readonly) long long interfaceOrientation;
 @end
 

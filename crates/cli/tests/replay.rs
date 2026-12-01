@@ -1359,3 +1359,48 @@ async fn a_replayed_step_is_told_what_the_next_step_touches_and_the_last_step_no
         ]
     );
 }
+
+fn prompt_over(app_text: &str) -> RawTree {
+    RawTree::from_android_json(
+        &format!(
+            r#"{{"windows":[{{"id":1,"type":"application","package":"com.apple.springboard","bounds":[0,0,360,800]}},
+        {{"id":2,"type":"alert","package":"com.apple.springboard","bounds":[40,250,320,600]}}],"nodes":[
+        {{"p":-1,"w":1,"cls":"android.widget.TextView","text":"{app_text}","b":[0,0,360,100],"f":"vVe"}},
+        {{"p":-1,"w":2,"cls":"android.widget.TextView","text":"“App” Would Like to Send You Notifications","b":[40,260,320,300],"f":"vVe"}},
+        {{"p":-1,"w":2,"cls":"android.widget.Button","text":"Allow","b":[40,540,320,590],"f":"vVe","a":["tap"]}}]}}"#
+        ),
+        Scale { density: 1.0 },
+    )
+    .unwrap()
+}
+
+/// iOS 27.0 Simulator, a sign-in saved on a fresh install: the notification prompt came after the sign-in when it was
+/// saved, and in front of the first screen in a later replay, whose wait for that screen timed out behind it. An
+/// optional step that taps a system prompt answers that prompt wherever it shows up, as XCUITest's interruption
+/// monitors do.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_optional_step_on_a_system_prompt_answers_it_wherever_it_shows_up() {
+    let fake = Arc::new(FakeDevice::new(vec![prompt_over("Region")]).lacking(Capabilities::FRAMES));
+    fake.on_gesture(|_| Some(vec![tree(&["Hello"])]));
+    let (home, socket) = served(fake.clone()).await;
+    let steps = home.path().join("sign-in.steps");
+    let wait = json!({"method": "wait", "params": {"condition": {"appears": {"role": null, "text": "Hello"}}, "timeout_ms": 20000}, "summary": "\"Hello\" appeared"});
+    let allow = json!({"method": "act", "params": {"action": {"kind": "tap", "target": {"role": "button", "text": "Allow"}}}, "on": {"app": null, "over": true}, "optional": true, "changed": true, "summary": "tapped \"Allow\""});
+    std::fs::write(&steps, format!("{wait}\n{allow}\n")).unwrap();
+
+    let started = std::time::Instant::now();
+    let (succeeded, shown) = run(&home, &socket, &["replay", steps.to_str().unwrap()]).await;
+    assert!(succeeded, "{shown}");
+    assert!(shown.contains("answered"), "{shown}");
+    let taps = fake
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, phonedriver_core::testing::Call::Gesture(_)))
+        .count();
+    assert_eq!(taps, 1, "{shown}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+}
