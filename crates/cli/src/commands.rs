@@ -2807,7 +2807,7 @@ impl Replay {
         let any_field = std::env::var(variables::SECRET_ANY_FIELD).is_ok_and(|v| v == "1");
         let mut typed = Vec::new();
         let mut done = Vec::new();
-        let (mut kept, mut same, mut unread) = (0u64, 0u64, 0u64);
+        let (mut kept, mut same, mut unread, mut skipped) = (0u64, 0u64, 0u64, 0u64);
         for (i, step) in self.steps.iter().enumerate().skip(self.from - 1) {
             let mut hint = None;
             crate::client::doing(format!("step {} of {total}", i + 1));
@@ -2868,6 +2868,15 @@ impl Replay {
                         } else {
                             ""
                         }
+                    )
+                }
+                Err(failure) if step["optional"] == true => {
+                    skipped += 1;
+                    format!(
+                        "{}. skipped {}: {}",
+                        i + 1,
+                        Replay::describe(step),
+                        failure.message()
                     )
                 }
                 Err(failure) => {
@@ -2934,6 +2943,9 @@ impl Replay {
             if unread > 0 {
                 out["unread"] = json!(unread);
             }
+            if skipped > 0 {
+                out["skipped"] = json!(skipped);
+            }
             if let Some((text, _)) = &landed {
                 out["arrived"] = json!(text);
             }
@@ -2960,6 +2972,9 @@ impl Replay {
                 ", {} not readable on screen",
                 plural(unread, "typed text")
             ));
+        }
+        if skipped > 0 {
+            checked.push_str(&format!(", {} skipped", plural(skipped, "optional step")));
         }
         if self.screens.is_none()
             && let Some((text, screen)) = &landed

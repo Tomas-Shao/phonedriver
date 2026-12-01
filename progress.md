@@ -4094,3 +4094,7 @@ The owner passed on an AEO audit of phonedriver (an @spreadjam checklist run by 
 - **Live**: recorded once, replayed twice from cleared app data (`apps clear` with `PHONEDRIVER_APPS_UNDER_TEST` set to the package): 22.4 s and 26.5 s, both typed texts verified, ending on the app's home. Only that package's data was touched.
 - **Not run**: the iOS sign-in after this change, past the simulator's own network failures (three replays stopped on `Failed to download necessary data` or a page that did not load in 90 s).
 - **Later the same day** (D151): the Email field of the same replay stayed empty in 3 of 4 runs (focused in the tree, no keyboard). Fixed by a tap on the field again before the last keys; 9 of 9 replays that reached the field then typed both texts `verified`. The saved Android flow got a `wait "Allow" --timeout 60000` before its tap: the prompt came after the server answered the sign-in, sometimes later than the 5 s a replayed step waits. Three replays stopped on the QA site itself (a page not loaded in 60 s twice, the prompt not come in 60 s once).
+
+## 2026-12-01 (evening): one saved sign-in for iOS and Android (D152)
+
+- `fill` now fills `on`; `"optional": true` steps that fail are skipped. Red then green as in D152. Shared run: 12 steps; Android passed (24.3 s); iOS skipped the Samsung step as meant, then the sheet's password field kept 2 of 8 characters (no field to read; the real fix is reading `com.apple.SafariViewService`, D149 limits).

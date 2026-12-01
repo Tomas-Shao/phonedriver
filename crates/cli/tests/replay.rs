@@ -404,6 +404,30 @@ async fn a_replayed_type_whose_field_holds_other_text_than_typed_stops_the_repla
     assert!(shown.contains("from step 2"), "{shown}");
 }
 
+/// One sign-in run for an iPhone and two Android phones: only a Samsung asks to save the password in Samsung Pass,
+/// so the step that answers it would stop every other replay. A step marked `"optional": true` that fails is
+/// skipped, said so, and the replay goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_optional_step_that_fails_is_skipped_and_the_replay_goes_on() {
+    let fake = Arc::new(FakeDevice::new(vec![tree(&["One"])]).lacking(Capabilities::FRAMES));
+    let (home, socket) = served(fake.clone()).await;
+    let steps = home.path().join("sign-in.steps");
+    let offer = json!({"method": "act", "params": {"action": {"kind": "tap", "target": {"text": "One"}}}, "on": {"app": "com.other", "over": false}, "optional": true, "summary": "tapped \"Cancel\""});
+    let tap = json!({"method": "act", "params": {"action": {"kind": "tap", "target": {"text": "One"}}}, "summary": "tapped \"One\""});
+    std::fs::write(&steps, format!("{offer}\n{tap}\n")).unwrap();
+
+    let (succeeded, shown) = run(&home, &socket, &["replay", steps.to_str().unwrap()]).await;
+    assert!(succeeded, "{shown}");
+    assert!(shown.contains("replayed 2 steps"), "{shown}");
+    assert!(shown.contains("1. skipped"), "{shown}");
+    let taps = fake
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, phonedriver_core::testing::Call::Gesture(_)))
+        .count();
+    assert_eq!(taps, 1, "only the second step tapped");
+}
+
 /// A form whose phone field the keyboard pushes out of the list, as `daemon.rs` builds it.
 fn form(keyboard: bool, phone_at: Option<f64>) -> RawTree {
     let ime = if keyboard {

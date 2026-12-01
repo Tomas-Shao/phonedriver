@@ -2517,3 +2517,16 @@ The same build on the emulator while its host's disk was busy, where drags moved
 **Evidence.** Red: `a_web_field_that_drops_the_paste_and_the_keys_...` with the field emptied for the first two texts: `verified: false`, `via: keys`, the same reply as the phone's. A first fix that only waited for the screen to settle before the third keys failed on the phone 3 times in 5; with the tap again, every one of 9 replays that reached the field typed both texts `verified` (the other replays stopped on the QA site: a page that did not load in 60 s, a notification prompt that did not come in 60 s). The test's assertion of the second tap was added with the code, not run red on its own.
 
 **Limits.** Why the first tap left no keyboard was not seen: the traces keep no gesture points. A page that moves its field under the second tap as well is not handled.
+
+## D152. A saved run can serve two platforms: names are filled in a step's saved screen, and a step can be optional (2026-12-01)
+
+**Question.** One sign-in run for an iPhone Simulator and an Android phone, the app named `{{app}}`: the launch took the value, and every later step was refused, its saved screen (`on.app`) still naming the app `{{app}}`. The Android run also has a step only a Samsung needs (Samsung Pass offers to save the password); in the shared file it would stop every other replay.
+
+**Choice.**
+
+- `variables::fill` fills names in a step's `on` as in its `params`.
+- A step with `"optional": true` that fails is skipped: its line says `skipped <step>: <why>`, the replay goes on, and the summary counts it (`1 optional step skipped`; JSON `skipped`). Nothing marks a step optional at `save`; the person edits the file, as for a detour (D60).
+
+**Evidence.** Red first: `a_name_is_filled_in_the_screen_a_step_was_saved_on_too` (`left: "{{app}}"`), `an_optional_step_that_fails_is_skipped_and_the_replay_goes_on` (`step 1 of 2 ... failed`). Live: one 12-step file, `--var app=...`, replayed on the SM-S921B (`replayed 12 steps in 24.3 s, 2 typed texts verified`, the Samsung Pass step tapped) and on the iPhone 17 Simulator, where that step was skipped after the 5 s a step on a dialog waits (`skipped tap "Cancel": ... the dialog it was saved on is not in front`).
+
+**Limits.** An optional step costs its wait when it is not needed (5 s on a dialog). That iOS run then failed on its own: the password field of the ASWebAuthenticationSession sheet kept 2 of 8 characters, which a screen read only from pixels cannot see (D148, D149). A step's `on.app` saved on the iOS system alert (`com.apple.springboard`) was cleared by hand for Android, where that prompt is shown over the app.

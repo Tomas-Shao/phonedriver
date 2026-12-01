@@ -35,7 +35,7 @@ pub struct Blank {
     pub example: Option<String>,
 }
 
-/// The steps with every `{{name}}` in the strings of the parameters of those from `from` on (1 is the first)
+/// The steps with every `{{name}}` in the strings of the parameters and the saved screen of those from `from` on (1 is the first)
 /// replaced by its value, except the name of the variable a secret is read from, and the names that were used. A
 /// blank may hold an example after a colon (`{{day1:Tuesday}}`), the wording the screen uses. When some name has no
 /// value, every such name is returned instead, once each, in order, with the first example it was given.
@@ -63,8 +63,10 @@ pub fn fill(
         found
     };
     for step in filled.iter_mut().skip(from.saturating_sub(1)) {
-        if let Some(params) = step.get_mut("params") {
-            walk(params, &mut lookup);
+        for part in ["params", "on"] {
+            if let Some(value) = step.get_mut(part) {
+                walk(value, &mut lookup);
+            }
         }
     }
     if missing.is_empty() {
@@ -157,6 +159,20 @@ mod tests {
         assert_eq!(out[0]["params"]["action"]["text"], "a-{{y}}-2-{{y}}");
         assert_eq!(out[0]["params"]["action"]["into"]["text"], "{{y}}");
         assert_eq!(out[0]["summary"], "{{x}}");
+    }
+
+    /// One saved sign-in run on an iPhone and on an Android phone, the app named `{{app}}`: the launch took the
+    /// value, and every later step was refused, its saved screen still naming the app `{{app}}`.
+    #[test]
+    fn a_name_is_filled_in_the_screen_a_step_was_saved_on_too() {
+        let steps = vec![json!({
+            "method": "act",
+            "params": {"action": {"kind": "tap", "target": {"text": "Allow"}}},
+            "on": {"app": "{{app}}", "over": true}
+        })];
+        let (out, used) = fill(&steps, 1, &vars(&[("app", "com.example.qa")])).unwrap();
+        assert_eq!(out[0]["on"]["app"], "com.example.qa");
+        assert!(used.contains("app"));
     }
 
     #[test]
