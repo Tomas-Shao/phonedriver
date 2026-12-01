@@ -4086,3 +4086,10 @@ The owner passed on an AEO audit of phonedriver (an @spreadjam checklist run by 
 - **Red then green**: the six tests named in D149 (failures quoted there). Whole run (`ANDROID_HOME` set): `cargo fmt --all --check` exit 0, `cargo clippy --locked --workspace --all-targets -- -D warnings` exit 0, `cargo test --locked --workspace --no-fail-fast` no failures. One earlier whole run failed `adb_fake_server::no_adb_on_the_path_and_no_server_names_the_platform_tools`; it passed alone and in the next whole run, and this branch does not touch the android crate (an adb server was running on 5037 on this Mac).
 - **Live** (iPhone 17 Simulator, iOS 27.0, release build): sign-in recorded in 10 plain steps, replayed on three fresh installs (37.7 / 51.3 / 43.5 s), and sign-in plus sign-out twice in a row; `tap Settings` by text where it had been refused.
 - **Seen and not fixed**: `press hide-keyboard` on the sheet says the keyboard is hidden; the sheet is readable from `com.apple.SafariViewService` (D149 limits). Once, the first command after a rebuild answered `the daemon closed the connection` with nothing in `daemon.log` but runner start lines; not seen again.
+
+## 2026-12-01 (Android): a QA build's sign-in replayed on a Samsung phone (D150)
+
+- **Asked**: run the sign-in steps on the person's Android phone (SM-S921B, Android 17, `com.ef.core.engage.englishtown.qa` installed). On Android the page is a WebView in the app's tree, so D148 and D149 did not apply; four other faults stopped it, fixed with red tests first (D150).
+- **Whole run** (MacBook, `ANDROID_HOME` set): `cargo fmt --all --check` exit 0, clippy exit 0, `cargo test --locked --workspace --no-fail-fast` no failures.
+- **Live**: recorded once, replayed twice from cleared app data (`apps clear` with `PHONEDRIVER_APPS_UNDER_TEST` set to the package): 22.4 s and 26.5 s, both typed texts verified, ending on the app's home. Only that package's data was touched.
+- **Not run**: the iOS sign-in after this change, past the simulator's own network failures (three replays stopped on `Failed to download necessary data` or a page that did not load in 90 s).

@@ -792,6 +792,80 @@ async fn a_replayed_step_waits_for_a_page_that_is_still_sliding_in() {
     );
 }
 
+/// SM-S921B, Android 17: after signing in, the app asked for notifications some seconds later, and the replayed
+/// `tap "Allow"`, saved on that dialog, was refused after one second: `the dialog it was saved on is not in front`.
+/// A step saved on a dialog waits for it as an action waits.
+#[tokio::test(start_paused = true)]
+async fn a_replayed_step_saved_on_a_dialog_waits_for_the_dialog() {
+    let (d, fake, _home) = setup(vec![tree(&["Loading"])]);
+    ok(&d, "snapshot", json!({})).await;
+    let asked = RawTree::from_android_json(
+        r#"{"windows":[
+        {"id":9,"type":"application","package":"com.google.android.permissioncontroller","bounds":[28,767,1052,1735]},
+        {"id":3,"type":"application","package":"com.example","bounds":[0,0,360,800]}],"nodes":[
+        {"p":-1,"w":9,"cls":"android.widget.LinearLayout","b":[28,767,1052,1735],"f":"vVe"},
+        {"p":0,"w":9,"cls":"android.widget.TextView","id":"com.google.android.permissioncontroller:id/permission_message","text":"Allow Example to send notifications?","b":[100,800,900,900],"f":"vVeH"},
+        {"p":0,"w":9,"cls":"android.widget.Button","text":"Allow","b":[100,1000,900,1100],"f":"vVe","a":["tap"]},
+        {"p":-1,"w":3,"cls":"android.widget.TextView","text":"Loading","b":[0,0,360,100],"f":"vVe"}]}"#,
+        Scale { density: 3.0 },
+    )
+    .unwrap();
+    let later = fake.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        later.set_tree(asked);
+    });
+    ok(
+        &d,
+        "act",
+        json!({"action": {"kind": "tap", "target": {"text": "Allow"}}, "on": {"app": "com.example", "over": true}}),
+    )
+    .await;
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|c| matches!(c, phonedriver_core::testing::Call::Gesture(_))),
+        "the tap did not go out"
+    );
+}
+
+/// The same sign-in: the dialog was in front before its button was in the tree, and the replayed `tap "Allow"`
+/// failed with `no element matches "Allow"` while an agent's tap would have looked again. A replay has no agent,
+/// so a replayed step looks for its target again after each change, until the action timeout.
+#[tokio::test(start_paused = true)]
+async fn a_replayed_step_looks_again_for_a_target_that_comes_later() {
+    let (d, fake, _home) = setup(vec![tree(&["Loading"])]);
+    ok(&d, "snapshot", json!({})).await;
+    let later = fake.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        later.set_tree(tree(&["Loading", "Allow"]));
+    });
+    let pusher = fake.clone();
+    tokio::spawn(async move {
+        for seq in 1..100 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            pusher.push_frame(phonedriver_core::device::FrameRef {
+                seq,
+                changed_area_pt2: 10_000.0,
+                changed_box: None,
+            });
+        }
+    });
+    ok(
+        &d,
+        "act",
+        json!({"action": {"kind": "tap", "target": {"text": "Allow"}}, "on": {"app": "com.example", "over": false}}),
+    )
+    .await;
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|c| matches!(c, phonedriver_core::testing::Call::Gesture(_))),
+        "the tap did not go out"
+    );
+}
+
 /// A page caught sliding in is not a dialog, and a sheet at one edge looks the same, so a step saved there keeps no
 /// screen rather than one a replay would refuse every time.
 #[tokio::test(start_paused = true)]

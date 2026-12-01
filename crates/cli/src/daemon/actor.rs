@@ -240,6 +240,7 @@ pub fn spawn(
         phases: Vec::new(),
         shown: Mutex::new(None),
         guard_view: None,
+        replaying: false,
         apps: Arc::default(),
         reshaped: None,
         names: Arc::default(),
@@ -405,6 +406,8 @@ struct Actor {
     awake: Option<Duration>,
     /// The screen the guard judges a touch on: the newest fresh read, and when it was made.
     guard_view: Option<(Duration, Rendered)>,
+    /// The action in hand is a replayed step: no agent looks again at a target it does not find.
+    replaying: bool,
     /// The apps this connection's device listed, kept for names it holds exactly (`app_named`). The list read at
     /// connect for the header's app names fills it.
     apps: Arc<std::sync::Mutex<Option<Vec<App>>>>,
@@ -672,7 +675,7 @@ impl Actor {
             if let Ok(apps) = for_names.apps().await {
                 let mut map = names.lock().unwrap_or_else(|e| e.into_inner());
                 for a in &apps {
-                    map.insert(a.id.0.clone(), a.name.clone());
+                    map.entry(a.id.0.clone()).or_insert_with(|| a.name.clone());
                 }
                 kept.lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -1343,6 +1346,7 @@ fn find_app<'a>(installed: &'a [App], query: &str) -> Result<&'a App, Error> {
         match hits.as_slice() {
             [] => {}
             [one] => return Ok(one),
+            [first, rest @ ..] if rest.iter().all(|a| a.id == first.id) => return Ok(first),
             many => {
                 return Err(Error::Ambiguous {
                     query: query.to_string(),
@@ -1664,5 +1668,17 @@ mod tests {
         assert_eq!(id("Google Chrome").unwrap(), "com.android.chrome");
         assert!(matches!(id("Store"), Ok(i) if i == "com.android.vending"));
         assert!(id("Google Maps").is_err());
+    }
+
+    /// A QA build lists two launcher entries, its own and LeakCanary's `Leaks` (SM-S921B, Android 17), and `launch
+    /// <package>` refused with `2 elements match`, though both start the same package.
+    #[test]
+    fn a_package_with_two_launcher_entries_is_found_by_its_id() {
+        let installed = apps(&[
+            ("EF English Live", "com.ef.core.engage.englishtown.qa"),
+            ("Leaks", "com.ef.core.engage.englishtown.qa"),
+        ]);
+        let found = find_app(&installed, "com.ef.core.engage.englishtown.qa").unwrap();
+        assert_eq!(found.name, "EF English Live");
     }
 }

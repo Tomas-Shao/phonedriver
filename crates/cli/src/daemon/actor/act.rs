@@ -39,7 +39,7 @@ impl Actor {
             // iOS ASWebAuthenticationSession: a page read only from its pixels draws its heading before its fields.
             let blind = now.elements.iter().all(|e| e.source == Source::Ocr);
             match s.resolve(target, &now) {
-                Err(Error::NotFound { .. }) if blind => {
+                Err(Error::NotFound { .. }) if blind || self.replaying => {
                     let left = deadline.saturating_duration_since(Instant::now());
                     if tokio::time::timeout(left, self.next_change())
                         .await
@@ -197,7 +197,8 @@ impl Actor {
 
     /// A replayed step runs only on the kind of screen it was saved on: the same app, and a dialog in front exactly
     /// when there was one. It reads the screen only when the session has none it is sure of, or when that one
-    /// differs: then it reads until the screen is the saved kind or `SCREEN_KIND_WAIT` is over.
+    /// differs: then it reads until the screen is the saved kind or `SCREEN_KIND_WAIT` is over. A step saved on a
+    /// dialog waits as an action does: a permission prompt came some seconds after a sign-in (SM-S921B, Android 17).
     pub(super) async fn on_screen(
         &mut self,
         s: &mut Session,
@@ -208,7 +209,12 @@ impl Actor {
             None => saved.differs(&self.fresh(s).await?),
         };
         let started = Instant::now();
-        while differs.is_some() && started.elapsed() < SCREEN_KIND_WAIT {
+        let wait = if saved.over {
+            Config::action().timeout
+        } else {
+            SCREEN_KIND_WAIT
+        };
+        while differs.is_some() && started.elapsed() < wait {
             tokio::time::sleep(TREE_STEP).await;
             let tree = self.device()?.tree().await?;
             differs = saved.differs(&self.build(s, &tree, None));
@@ -271,7 +277,9 @@ impl Actor {
             });
             (next, arrives)
         });
+        self.replaying = p.on.is_some();
         let acted = self.act_now(s, p).await;
+        self.replaying = false;
         self.ready = None;
         if let Err(Error::NotReached { scrolls, end, .. }) = &acted {
             let moved = match end {

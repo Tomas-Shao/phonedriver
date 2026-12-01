@@ -3825,6 +3825,27 @@ fn installed_with_pixels() -> (Arc<FakeSource>, Arc<FakeDevice>) {
     (source, fake)
 }
 
+/// A QA build lists two launcher entries for one package, its own and LeakCanary's `Leaks` (SM-S921B, Android 17):
+/// `launch <package>` started the app and its header named it `Leaks`.
+#[tokio::test(start_paused = true)]
+async fn a_package_with_two_launcher_entries_is_named_by_its_first() {
+    let (source, fake) = FakeSource::with(vec![tree_of("com.example.qa", &["Region"])]);
+    fake.install(&[
+        ("com.example.qa", "EF English Live"),
+        ("com.example.qa", "Leaks"),
+    ]);
+    let (d, _home) = daemon(source);
+    let r = ok(
+        &d,
+        "default",
+        "act",
+        act_with(json!({"kind": "launch", "app": "com.example.qa"})),
+    )
+    .await;
+    let text = r["observation"]["text"].as_str().unwrap();
+    assert!(text.contains("(EF English Live)"), "{text}");
+}
+
 /// Every launch listed every installed app (`pm` and each app's label on Android) to find one it had found before.
 #[tokio::test(start_paused = true)]
 async fn a_second_launch_of_the_same_app_lists_the_apps_no_more() {
