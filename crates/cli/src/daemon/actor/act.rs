@@ -1270,11 +1270,43 @@ impl Actor {
                     return Ok(first);
                 };
                 let started = self.begin_action();
-                device.text(TextInput::Keystrokes(keys)).await?;
+                device.text(TextInput::Keystrokes(keys.clone())).await?;
                 let verify = Verify {
                     mode: Some("keys"),
                     ..verify
                 };
+                let second = self
+                    .finish(
+                        s,
+                        p.settle,
+                        cfg,
+                        started,
+                        summary.clone(),
+                        Some("keys"),
+                        Some(verify.clone()),
+                    )
+                    .await?;
+                if second.verified != Some(false) || !field_empty(s.last.as_ref(), field_ref) {
+                    return Ok(second);
+                }
+                // An Android WebView sign-in page (SM-S921B, 3 replays in 4): the field was focused in the tree, no
+                // keyboard came up, and the paste and the keys went nowhere; a tap on the field again let them land.
+                let quiet = self.now();
+                self.settle(Config::snapshot(), quiet).await;
+                if let Some(at) = field_ref
+                    .and_then(|r| {
+                        s.last
+                            .as_ref()
+                            .and_then(|l| l.index_of(r).map(|i| l.elements[i].bounds))
+                    })
+                    .map(|b| b.center())
+                {
+                    let tapped = self.now();
+                    device.gesture(gesture::tap(at, 1, None)).await?;
+                    self.settle(Config::action(), tapped).await;
+                }
+                let started = self.begin_action();
+                device.text(TextInput::Keystrokes(keys)).await?;
                 self.finish(
                     s,
                     p.settle,

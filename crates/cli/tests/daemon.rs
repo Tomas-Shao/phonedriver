@@ -1356,6 +1356,43 @@ async fn a_web_field_that_ignores_a_paste_gets_the_text_key_by_key() {
     );
 }
 
+/// A sign-in page in an Android WebView (SM-S921B, Android 17, 3 replays in 4): the field was in the tree and
+/// focused, no keyboard came up, and the paste and the keys after it went nowhere; a tap on the field again let the
+/// text land. Once the keys too left the field empty, the field is tapped again and the keys go once more.
+#[tokio::test(start_paused = true)]
+async fn a_web_field_that_drops_the_paste_and_the_keys_is_tapped_again_and_gets_the_keys() {
+    let (source, fake) = FakeSource::with(vec![web_field_tree("")]);
+    let texts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = texts.clone();
+    fake.on_text(move |_| {
+        (seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 2)
+            .then(|| vec![web_field_tree("WC2H 7LU")])
+    });
+    let (d, _home) = daemon(source);
+    ok(&d, "default", "snapshot", json!({})).await;
+    let r = ok(&d, "default", "act", web_type("WC2H 7LU")).await;
+    assert_eq!(r["verified"], true, "{r}");
+    let typed: Vec<Call> = fake
+        .calls()
+        .into_iter()
+        .filter(|c| matches!(c, Call::Text(_)))
+        .collect();
+    assert_eq!(
+        typed,
+        [
+            Call::Text(TextInput::Paste("WC2H 7LU".into())),
+            Call::Text(TextInput::Keystrokes("WC2H 7LU".into())),
+            Call::Text(TextInput::Keystrokes("WC2H 7LU".into()))
+        ]
+    );
+    let taps = fake
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, Call::Gesture(_)))
+        .count();
+    assert_eq!(taps, 2, "the focus tap and the tap again");
+}
+
 fn two_web_fields_tree(notes: &str) -> RawTree {
     let json = format!(
         r#"{{"windows":[{{"id":1,"type":"application","package":"com.apple.mobilesafari","bounds":[0,0,360,800]}}],"nodes":[
