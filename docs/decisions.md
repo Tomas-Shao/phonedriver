@@ -2568,3 +2568,13 @@ The same build on the emulator while its host's disk was busy, where drags moved
 **Evidence.** Red first: `a_tap_on_a_web_field_that_leaves_the_focus_on_the_other_field_hides_the_keyboard_and_taps_again` (`left: 1, right: 2` taps), `a_web_field_that_never_takes_the_focus_gets_nothing_and_the_other_field_keeps_its_text` (it typed into the Email field). Live: the failing replay stopped at step 9 with Email holding the password; after the change the shared sign-in replayed twice from a fresh install (12 steps, both texts verified, 35.7 s).
 
 **Limits.** The keyboard's place in the tree is still wrong when the bar floats; only the miss is caught. The live runs after the change did not show the floating bar, so the second tap is covered by the tests only.
+
+## D156. A web field that kept the start of the text gets the rest key by key (2026-12-02)
+
+**Question.** Replaying the CN sign-in on the iOS 27.0 Simulator, the sheet's Email field once kept `…@qp1.` of the address and the phone field once kept 4 of 6 digits. The step failed as a length limit (`maxLength`), though the same fields took the whole text in the other replays.
+
+**Choice.** When a plain (not secret, not submitted) replacing type into a web field reads back a non-empty start of the text, the characters after it are sent once as keys. Only if the field still holds less is the step unverified, with the same `maxLength` hint, since a field that limits its length refuses the keys too. The reply says `then the last N characters key by key: the field dropped them`.
+
+**Evidence.** Red first: `a_web_field_that_kept_the_start_of_the_text_gets_the_rest_key_by_key` (`verified: false`, `maxLength`). Live, CN sign-in from a fresh install 3 times, all passed: once the email got its last 12 characters this way, once the phone number its last 2.
+
+**Limits.** A secret is not topped up this way: its field reads as dots, so a kept start cannot be told.

@@ -4111,3 +4111,9 @@ The owner passed on an AEO audit of phonedriver (an @spreadjam checklist run by 
 - A replay of the shared sign-in typed the password into Email: the keyboard's floating bar took the tap on Password, and focus following adopted Email. Now the keyboard is hidden and the field tapped again; a second miss fails with nothing typed. Red then green as in D155.
 - **Live**: iPhone 17 Simulator, iOS 27.0, fresh install: 12 steps twice, both typed texts verified (35.7 s on the second).
 - fmt, clippy `-D warnings` and `cargo test --workspace` pass.
+
+## 2026-12-02: CN sign-in recorded; dropped tail of web text typed again (D156)
+
+- Shared steps renamed: `b2c.login.row` (was `login.steps`) and a new `b2c.login.cn` (Mainland China → phone page → +376 → Email → email and password → 登錄 → Allow → Home). The code list is a web dropdown with no scroll container in the tree; a drag from Algeria to China brings Andorra up.
+- A web field that kept the start of the text gets the rest as keys (D156). Live: CN 5 of 5 after the change, ROW passes under its new name.
+- Open: rows clipped by that dropdown count as on screen, so a tap on Andorra before the drag closed the list.

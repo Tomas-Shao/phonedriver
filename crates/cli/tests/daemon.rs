@@ -1333,6 +1333,46 @@ fn is_keys(t: &TextInput) -> bool {
     matches!(t, TextInput::Keystrokes(_))
 }
 
+/// The iOS 27 sign-in sheet kept "sftestuser2512+559868@qp1." of the email, once in four replays, and the step failed
+/// as a length limit. A web field that kept the start of the text gets the rest key by key; a field that limits its
+/// length refuses that too.
+#[tokio::test(start_paused = true)]
+async fn a_web_field_that_kept_the_start_of_the_text_gets_the_rest_key_by_key() {
+    let (source, fake) = FakeSource::with(vec![web_field_tree("")]);
+    fake.on_text(|t| {
+        Some(vec![web_field_tree(if is_keys(t) {
+            "WC2H 7LU"
+        } else {
+            "WC2H 7"
+        })])
+    });
+    let (d, _home) = daemon(source);
+    ok(&d, "default", "snapshot", json!({})).await;
+    let r = ok(&d, "default", "act", web_type("WC2H 7LU")).await;
+    assert_eq!(r["verified"], true, "{r}");
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|c| matches!(c, Call::Text(TextInput::Keystrokes(k)) if k == "LU")),
+        "{:?}",
+        fake.calls()
+    );
+
+    let (source, fake) = FakeSource::with(vec![web_field_tree("")]);
+    fake.on_text(|_| Some(vec![web_field_tree("WC2H 7")]));
+    let (d, _home) = daemon(source);
+    ok(&d, "default", "snapshot", json!({})).await;
+    let r = ok(&d, "default", "act", web_type("WC2H 7LU")).await;
+    assert_eq!(r["verified"], false, "{r}");
+    assert!(
+        r["unverified"]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("maxLength"),
+        "{r}"
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_web_field_that_ignores_a_paste_gets_the_text_key_by_key() {
     let (source, fake) = FakeSource::with(vec![web_field_tree("")]);

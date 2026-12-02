@@ -1332,6 +1332,42 @@ impl Actor {
                 {
                     first.summary.push_str(KEYBOARD_STAYED);
                 }
+                // iOS 27 sign-in sheet, once in four replays: the email field kept all but its last 3 characters.
+                let kept = field_ref
+                    .and_then(|r| {
+                        s.last
+                            .as_ref()
+                            .and_then(|l| l.index_of(r).map(|i| &l.elements[i]))
+                    })
+                    .and_then(|e| e.value.clone())
+                    .filter(|v| {
+                        !v.is_empty() && v.len() < text.len() && text.starts_with(v.as_str())
+                    });
+                if let (Some(_), Some(kept)) = (&keys, kept)
+                    && first.verified == Some(false)
+                {
+                    let rest = text[kept.len()..].to_string();
+                    let started = self.begin_action();
+                    device.text(TextInput::Keystrokes(rest.clone())).await?;
+                    let more = format!(
+                        "{summary}, then the last {} key by key: the field dropped them",
+                        plural(rest.chars().count() as u64, "character")
+                    );
+                    return self
+                        .finish(
+                            s,
+                            p.settle,
+                            cfg,
+                            started,
+                            more,
+                            Some("keys"),
+                            Some(Verify {
+                                mode: Some("keys"),
+                                ..verify
+                            }),
+                        )
+                        .await;
+                }
                 let Some(keys) = keys.filter(|_| {
                     first.verified == Some(false) && field_empty(s.last.as_ref(), field_ref)
                 }) else {
