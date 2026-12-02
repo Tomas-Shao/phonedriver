@@ -2586,3 +2586,11 @@ The same build on the emulator while its host's disk was busy, where drags moved
 **Choice.** A Done on the same row as a Previous and a Next button is the form bar's Done, however far the keys are.
 
 **Evidence.** Red first: `hiding_the_keyboard_taps_the_done_beside_previous_and_next_however_far_the_keys_are` (a drag instead of Done). Live: the ROW sign-in passed twice after it.
+
+## D158. A tap, like a wait, takes either of two texts (2026-12-02)
+
+**Question.** One sign-out run for an app in English or Chinese: `wait "Settings|设置"` passed, and `tap "Me|我"` said `no element matches`, while `tap 我` found the tab. Only a search (`wait`, `scroll --until`) split a text at `|`.
+
+**Choice.** A text target that matches nothing whole is tried as its alternatives, in order; the first that matches is tapped.
+
+**Evidence.** Red first: `a_tap_on_either_of_two_texts_taps_the_one_on_screen` (`no element matches`). Live: the sign-out tapped `我` and `设置` with `Me|我` and `Settings|设置` before the shared steps moved to blurb names.

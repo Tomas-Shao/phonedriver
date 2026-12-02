@@ -307,6 +307,19 @@ impl Session {
                 }
             }
             Target::Text { text, role } => match find_text(now, text, *role, Some(EXTRA_WORDS)) {
+                TextMatch::None
+                    if let Some(alt) = either(text).into_iter().find(|t| {
+                        !matches!(find_text(now, t, *role, Some(EXTRA_WORDS)), TextMatch::None)
+                    }) =>
+                {
+                    self.resolve(
+                        &Target::Text {
+                            text: alt.to_string(),
+                            role: *role,
+                        },
+                        now,
+                    )
+                }
                 TextMatch::One { r#ref, .. } => {
                     let i = now.index_of(r#ref).ok_or_else(|| not_found(now, text))?;
                     Ok(element_at(now, i))

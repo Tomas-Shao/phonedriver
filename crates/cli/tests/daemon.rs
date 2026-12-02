@@ -1489,6 +1489,22 @@ async fn a_web_page_that_calls_several_fields_focused_still_gets_the_text_in_the
     assert_eq!(r["verified"], true, "{r}");
 }
 
+/// One sign-out run for an app in English or Chinese: `wait "Settings|设置"` passed, and `tap "Me|我"` found nothing.
+#[tokio::test(start_paused = true)]
+async fn a_tap_on_either_of_two_texts_taps_the_one_on_screen() {
+    let json = r#"{"windows":[{"id":1,"type":"application","package":"com.example","bounds":[0,0,360,800]}],"nodes":[
+        {"p":-1,"w":1,"cls":"android.widget.FrameLayout","b":[0,0,360,800],"f":"vVe"},
+        {"p":0,"w":1,"cls":"android.widget.Button","text":"首页","b":[0,700,180,800],"f":"vVe","a":["tap"]},
+        {"p":0,"w":1,"cls":"android.widget.Button","text":"我","b":[180,700,360,800],"f":"vVe","a":["tap"]}]}"#;
+    let tree = RawTree::from_android_json(json, Scale { density: 1.0 }).unwrap();
+    let (source, _fake) = FakeSource::with(vec![tree]);
+    let (d, _home) = daemon(source);
+    ok(&d, "default", "snapshot", json!({})).await;
+    let params = json!({"action": {"kind": "tap", "target": {"text": "Me|我", "role": "button"}}});
+    let r = ok(&d, "default", "act", params).await;
+    assert!(r["summary"].as_str().unwrap().contains("\"我\""), "{r}");
+}
+
 fn sign_in_tree(email_focused: bool, password: &str) -> RawTree {
     let (email_flags, password_flags) = if email_focused {
         ("vVeEF", "vVeEP")
