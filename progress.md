@@ -4115,5 +4115,5 @@ The owner passed on an AEO audit of phonedriver (an @spreadjam checklist run by 
 ## 2026-12-02: CN sign-in recorded; dropped tail of web text typed again (D156)
 
 - Shared steps renamed: `b2c.login.row` (was `login.steps`) and a new `b2c.login.cn` (Mainland China → phone page → +376 → Email → email and password → 登錄 → Allow → Home). The code list is a web dropdown with no scroll container in the tree; a drag from Algeria to China brings Andorra up.
-- A web field that kept the start of the text gets the rest as keys (D156). Live: CN 5 of 5 after the change, ROW passes under its new name.
+- A web field that kept the start of the text gets the rest as keys (D156). Live: CN 3 of 3 after the change (5 of 6 in all today), ROW passes under its new name.
 - Open: rows clipped by that dropdown count as on screen, so a tap on Andorra before the drag closed the list.
