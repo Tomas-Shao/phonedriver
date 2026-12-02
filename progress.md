@@ -4122,3 +4122,8 @@ The owner passed on an AEO audit of phonedriver (an @spreadjam checklist run by 
 
 - D155's second tap failed live because the plan dragged instead of tapping Done; with D157 a later ROW replay showed the path working: `hid the keyboard, which took the tap on the field, then typed into @e57 · verified`.
 - New shared flow `b2c.language.zh-cn` (Home → Me → Settings → Language → 简体中文, then every tab waits for its Chinese text) replays after ROW (26.2 s) and after CN (17.7 s).
+
+## 2026-12-02 (evening): back finds an app's own back button (D159)
+
+- `b2c.language.zh-cn` became `b2c.language`, any language of the app's picker: its texts are blurbs in the target language and it goes back with `press back`, which D159 makes work on EF English Live's own back button.
+- Live: ROW → ja → sign-out, CN → zh-CN → sign-out, and ja → ar → en with `--keep`, all passing; two of the runs met Home's error banner and closed it.

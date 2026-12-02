@@ -309,16 +309,36 @@ pub fn key_string(k: Key) -> &'static str {
     }
 }
 
-/// The center of the navigation bar's back button. UIKit and SwiftUI both name it `BackButton`.
+/// The center of the navigation bar's back button. UIKit and SwiftUI both name it `BackButton`; an app's own back
+/// button, put in the bar in its place, has "back" as a word of its identifier (`ad.navigation.back`, `nav_back`).
 pub fn back_button(tree: &RawTree) -> Option<Point> {
-    tree.nodes
-        .iter()
-        .find(|n| {
-            n.role == Role::Button
-                && n.resource_id.as_deref() == Some("BackButton")
-                && n.bounds.area() > 0.0
-        })
+    let buttons = || {
+        tree.nodes
+            .iter()
+            .filter(|n| n.role == Role::Button && n.bounds.area() > 0.0)
+    };
+    buttons()
+        .find(|n| n.resource_id.as_deref() == Some("BackButton"))
+        .or_else(|| buttons().find(|n| n.resource_id.as_deref().is_some_and(names_back)))
         .map(|n| n.bounds.center())
+}
+
+/// True when "back" is a word of `id`, words split at punctuation and at a lower-to-upper case change.
+fn names_back(id: &str) -> bool {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut lower = false;
+    for c in id.chars() {
+        if !c.is_alphanumeric() || (lower && c.is_uppercase()) {
+            words.push(std::mem::take(&mut word));
+        }
+        if c.is_alphanumeric() {
+            word.push(c);
+        }
+        lower = c.is_lowercase();
+    }
+    words.push(word);
+    words.iter().any(|w| w.eq_ignore_ascii_case("back"))
 }
 
 /// How to close the on-screen keyboard.
@@ -1048,6 +1068,32 @@ mod tests {
             {"p": 0, "cls": "XCUIElementTypeButton", "text": "Elsewhere", "a": ["tap"], "b": [0, 300, 60, 340], "f": "vVe"}
         ]});
         assert_eq!(back_button(&raw_tree(&none, SCREEN).unwrap()), None);
+    }
+
+    #[test]
+    fn an_apps_own_back_button_is_found_by_the_word_back_in_its_identifier() {
+        // EF English Live's Settings (iOS 27): a SwiftUI toolbar button in place of the system one, which also stops
+        // the edge swipe.
+        let reply = json!({"app": {"bundle_id": "x", "pid": 1}, "nodes": [
+            {"p": -1, "cls": "XCUIElementTypeApplication", "b": [0, 0, 402, 874], "f": "vVe"},
+            {"p": 0, "cls": "XCUIElementTypeButton", "id": "feedbackButton", "text": "Feedback", "a": ["tap"], "b": [0, 300, 60, 340], "f": "vVe"},
+            {"p": 0, "cls": "XCUIElementTypeNavigationBar", "b": [0, 62, 402, 116], "f": "vVe"},
+            {"p": 2, "cls": "XCUIElementTypeButton", "id": "ad.navigation.back", "text": "戻る", "a": ["tap"], "b": [20, 66, 56, 102], "f": "vVe"}
+        ]});
+        assert_eq!(
+            back_button(&raw_tree(&reply, SCREEN).unwrap()),
+            Some(Point { x: 38.0, y: 84.0 })
+        );
+        for (id, back) in [
+            ("nav_back", true),
+            ("backButton", true),
+            ("BackButton", true),
+            ("background", false),
+            ("feedbackButton", false),
+            ("playback", false),
+        ] {
+            assert_eq!(names_back(id), back, "{id}");
+        }
     }
 
     #[test]

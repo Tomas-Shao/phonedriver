@@ -2594,3 +2594,11 @@ The same build on the emulator while its host's disk was busy, where drags moved
 **Choice.** A text target that matches nothing whole is tried as its alternatives, in order; the first that matches is tapped.
 
 **Evidence.** Red first: `a_tap_on_either_of_two_texts_taps_the_one_on_screen` (`no element matches`). Live: the sign-out tapped `我` and `设置` with `Me|我` and `Settings|设置` before the shared steps moved to blurb names.
+
+## D159. Back on iOS also finds an app's own back button (2026-12-02)
+
+**Question.** EF English Live's Settings replaces the system back button with a SwiftUI toolbar button named `ad.navigation.back`, which also turns off the edge swipe. `press back` looked only for `BackButton`, swiped from the edge and changed nothing (`pressed back via edge-swipe · no change`), so a language switch shared by iOS and Android could not go back without the system's "Back" text in each language.
+
+**Choice.** `BackButton` first; otherwise the first button with "back" as a word of its identifier (words split at punctuation and at a lower-to-upper case change, so `nav_back` and `backButton` count and `feedbackButton`, `background` and `playback` do not). The edge swipe stays the last resort.
+
+**Evidence.** `an_apps_own_back_button_is_found_by_the_word_back_in_its_identifier` with the tree read from that screen. Live: `pressed back via nav-button · new screen` on that Settings page in Japanese, then the shared language switch (`press back`) passed to Arabic, English, Japanese and Simplified Chinese.
