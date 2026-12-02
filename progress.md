@@ -4117,3 +4117,8 @@ The owner passed on an AEO audit of phonedriver (an @spreadjam checklist run by 
 - Shared steps renamed: `b2c.login.row` (was `login.steps`) and a new `b2c.login.cn` (Mainland China → phone page → +376 → Email → email and password → 登錄 → Allow → Home). The code list is a web dropdown with no scroll container in the tree; a drag from Algeria to China brings Andorra up.
 - A web field that kept the start of the text gets the rest as keys (D156). Live: CN 3 of 3 after the change (5 of 6 in all today), ROW passes under its new name.
 - Open: rows clipped by that dropdown count as on screen, so a tap on Andorra before the drag closed the list.
+
+## 2026-12-02 (afternoon): the floating bar's Done hides the keyboard (D157)
+
+- D155's second tap failed live because the plan dragged instead of tapping Done; with D157 a later ROW replay showed the path working: `hid the keyboard, which took the tap on the field, then typed into @e57 · verified`.
+- New shared flow `b2c.language.zh-cn` (Home → Me → Settings → Language → 简体中文, then every tab waits for its Chinese text) replays after ROW (26.2 s) and after CN (17.7 s).
