@@ -4105,3 +4105,9 @@ The owner passed on an AEO audit of phonedriver (an @spreadjam checklist run by 
 - The notification prompt came at launch in some fresh-install replays and after the sign-in in others, and once dropped a tap while sliding in. Retap on SpringBoard alerts, and optional system-prompt steps act as standing answers (D154). The shared login file lost its `wait "Allow"`.
 - **Live**: iPhone 17 Simulator, iOS 27.0, fresh install each time: 41.5 s, then 48.3 s (prompt at launch, answered before step 2) and 36.2 s (prompt after sign-in), 12 steps, both typed texts verified.
 - **Not run**: Android, the SM-S921B was not connected. `cargo fmt --check`, `clippy -D warnings` and `cargo test --workspace` passed.
+
+## 2026-12-02: a web field tap that leaves the focus where it was is tried again (D155)
+
+- A replay of the shared sign-in typed the password into Email: the keyboard's floating bar took the tap on Password, and focus following adopted Email. Now the keyboard is hidden and the field tapped again; a second miss fails with nothing typed. Red then green as in D155.
+- **Live**: iPhone 17 Simulator, iOS 27.0, fresh install: 12 steps twice, both typed texts verified (35.7 s on the second).
+- fmt, clippy `-D warnings` and `cargo test --workspace` pass.

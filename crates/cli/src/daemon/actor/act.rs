@@ -1142,6 +1142,14 @@ impl Actor {
                         },
                         _ => at,
                     };
+                    let had_focus = s.last.as_ref().and_then(|l| {
+                        l.elements
+                            .iter()
+                            .find(|e| {
+                                e.state.contains(ElementState::FOCUSED) && e.role.is_text_entry()
+                            })
+                            .map(|e| e.r#ref)
+                    });
                     let tapped = self.now();
                     device.gesture(gesture::tap(at, 1, None)).await?;
                     if blind {
@@ -1150,7 +1158,43 @@ impl Actor {
                     let in_page = field
                         .as_ref()
                         .is_some_and(|f| s.last.as_ref().is_some_and(|l| l.in_web_view(f.r#ref)));
-                    if in_page && let Some(f) = self.follow_focus(s, field.as_ref()).await? {
+                    let mut followed = if in_page {
+                        self.follow_focus(s, field.as_ref()).await?
+                    } else {
+                        None
+                    };
+                    // iOS 27 sign-in sheet: the keyboard's Previous / Next / Done bar floated over the Password field
+                    // while the tree put the keyboard lower, the tap landed on the bar, and Email kept the focus.
+                    if let (Some(wanted), Some(kept)) = (field.as_ref(), followed.as_ref())
+                        && kept.r#ref != wanted.r#ref
+                        && had_focus == Some(kept.r#ref)
+                    {
+                        let missed = Error::OffScreen {
+                            r#ref: wanted.r#ref,
+                            scroll_hint: Direction::Down,
+                            behind_keyboard: true,
+                            covered_by: None,
+                        };
+                        let hiding = self.begin_action();
+                        device.hide_keyboard().await?;
+                        self.settle_probing(cfg, hiding, false, None).await;
+                        let now = self.fresh(s).await?;
+                        let again = s
+                            .resolve(
+                                &Target::Ref {
+                                    r#ref: wanted.r#ref,
+                                },
+                                &now,
+                            )
+                            .map_err(|_| missed.clone())?;
+                        device.gesture(gesture::tap(again.at, 1, None)).await?;
+                        followed = self.follow_focus(s, field.as_ref()).await?;
+                        if followed.as_ref().is_none_or(|f| f.r#ref != wanted.r#ref) {
+                            return Err(missed);
+                        }
+                        brought += "hid the keyboard, which took the tap on the field, then ";
+                    }
+                    if in_page && let Some(f) = followed {
                         // Chrome on Android zooms too, but reports where elements are and zooms back in on the
                         // field while the keyboard is up, so a pinch there cost about half a second and did not hold.
                         let android = device.info().id.starts_with("android:");

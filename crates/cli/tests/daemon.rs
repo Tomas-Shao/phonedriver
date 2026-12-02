@@ -1449,6 +1449,74 @@ async fn a_web_page_that_calls_several_fields_focused_still_gets_the_text_in_the
     assert_eq!(r["verified"], true, "{r}");
 }
 
+fn sign_in_tree(email_focused: bool, password: &str) -> RawTree {
+    let (email_flags, password_flags) = if email_focused {
+        ("vVeEF", "vVeEP")
+    } else {
+        ("vVeE", "vVeEFP")
+    };
+    let json = format!(
+        r#"{{"windows":[{{"id":1,"type":"application","package":"com.apple.SafariViewService","bounds":[0,0,360,800]}},
+        {{"id":2,"type":"input_method","package":"com.apple.keyboard","bounds":[0,600,360,800]}}],"nodes":[
+        {{"p":-1,"w":1,"cls":"android.widget.FrameLayout","b":[0,0,360,800],"f":"vVe"}},
+        {{"p":0,"w":1,"cls":"android.webkit.WebView","text":"Sign in","b":[0,0,360,800],"f":"vVe"}},
+        {{"p":1,"w":1,"cls":"android.widget.EditText","text":"ada@example.com","desc":"Email","b":[0,400,360,450],"f":"{email_flags}","a":["tap"]}},
+        {{"p":1,"w":1,"cls":"android.widget.EditText","text":"{password}","desc":"Password","b":[0,470,360,520],"f":"{password_flags}","a":["tap"]}}]}}"#
+    );
+    RawTree::from_android_json(&json, Scale { density: 1.0 }).unwrap()
+}
+
+/// iOS 27 sign-in sheet: the keyboard's Previous / Next / Done bar floated over the Password field while the tree
+/// put the keyboard lower, so the tap landed on the bar, Email kept the focus, and the password went into Email and
+/// was read back there as verified. Focus that stays where it was is a missed tap: the keyboard goes and the field
+/// is tapped again.
+#[tokio::test(start_paused = true)]
+async fn a_tap_on_a_web_field_that_leaves_the_focus_on_the_other_field_hides_the_keyboard_and_taps_again()
+ {
+    let (source, fake) = FakeSource::with(vec![sign_in_tree(true, "")]);
+    let taps = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = taps.clone();
+    fake.on_gesture(move |_| {
+        let n = seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(vec![sign_in_tree(n == 0, "")])
+    });
+    fake.on_text(|_| Some(vec![sign_in_tree(false, "•••••••")]));
+    let (d, _home) = daemon(source);
+    ok(&d, "default", "snapshot", json!({})).await;
+    let params = json!({"action": {"kind": "type", "text": "hunter2", "secret": true, "into": {"text": "Password"}}});
+    let r = ok(&d, "default", "act", params).await;
+    assert_eq!(
+        taps.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "{:?}",
+        fake.calls()
+    );
+    let calls = fake.calls();
+    let hid = calls
+        .iter()
+        .position(|c| matches!(c, Call::Button(_) | Call::Key(_)));
+    let typed = calls.iter().position(|c| matches!(c, Call::Text(_)));
+    assert!(hid.is_some() && hid < typed, "{calls:?}");
+    assert_eq!(r["verified"], true, "{r}");
+}
+
+/// The same, when the second tap misses too: nothing is typed into the field that kept the focus.
+#[tokio::test(start_paused = true)]
+async fn a_web_field_that_never_takes_the_focus_gets_nothing_and_the_other_field_keeps_its_text() {
+    let (source, fake) = FakeSource::with(vec![sign_in_tree(true, "")]);
+    fake.on_gesture(|_| Some(vec![sign_in_tree(true, "")]));
+    let (d, _home) = daemon(source);
+    ok(&d, "default", "snapshot", json!({})).await;
+    let params = json!({"action": {"kind": "type", "text": "hunter2", "secret": true, "into": {"text": "Password"}}});
+    let e = err(&d, "default", "act", params).await;
+    assert!(e.message.contains("keyboard"), "{e:?}");
+    assert!(
+        !fake.calls().iter().any(|c| matches!(c, Call::Text(_))),
+        "{:?}",
+        fake.calls()
+    );
+}
+
 fn small_web_field_tree(value: &str, zoomed: bool) -> RawTree {
     let b = if zoomed {
         "[20,100,350,200]"

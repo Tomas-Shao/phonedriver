@@ -2558,3 +2558,13 @@ The same build on the emulator while its host's disk was busy, where drags moved
 **Evidence.** Red first: `a_tap_a_system_prompt_ignored_is_sent_again` (`left: 1, right: 2`), `an_optional_step_on_a_system_prompt_answers_it_wherever_it_shows_up` (`timed out after 20002 ms`). Live: the shared sign-in with its `wait "Allow"` removed and its Allow tap optional, twice from a fresh install: the prompt in front at launch (`answered a system prompt: tapped @e4 "Allow"`, 48.3 s), then after the sign-in (`tapped @e85 "Allow"`, 36.2 s).
 
 **Limits.** The answer is found by its text in the screen's text, so on a platform whose tree keeps the app's elements under an alert, an app button with the same text as an answer could be taken for it. A replay with answers reads the screen once more per step. Not yet replayed on Android after this change: the SM-S921B was not connected.
+
+## D155. A tap on a web field that leaves the focus on the field that had it hides the keyboard and taps again (2026-12-02)
+
+**Question.** On the iOS 27.0 Simulator's sign-in sheet, the keyboard's Previous / Next / Done bar sometimes floated over the Password field while the tree put the keyboard 300 pt lower, so the field was not `under-keyboard`. The tap on Password landed on the bar, Email kept the focus, focus following took Email as the field, and the password went into Email and was read back there as `verified`.
+
+**Choice.** After the focus tap on a web field, focus that stays on the field that held it before the tap is a missed tap: the keyboard is hidden, the field is found again and tapped once more. When the focus still does not reach it, the step fails as behind the keyboard and nothing is typed. Focus that moves to a third field is still followed, as before.
+
+**Evidence.** Red first: `a_tap_on_a_web_field_that_leaves_the_focus_on_the_other_field_hides_the_keyboard_and_taps_again` (`left: 1, right: 2` taps), `a_web_field_that_never_takes_the_focus_gets_nothing_and_the_other_field_keeps_its_text` (it typed into the Email field). Live: the failing replay stopped at step 9 with Email holding the password; after the change the shared sign-in replayed twice from a fresh install (12 steps, both texts verified, 35.7 s).
+
+**Limits.** The keyboard's place in the tree is still wrong when the bar floats; only the miss is caught. The live runs after the change did not show the floating bar, so the second tap is covered by the tests only.
