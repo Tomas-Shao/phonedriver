@@ -2578,3 +2578,11 @@ The same build on the emulator while its host's disk was busy, where drags moved
 **Evidence.** Red first: `a_web_field_that_kept_the_start_of_the_text_gets_the_rest_key_by_key` (`verified: false`, `maxLength`). Live, CN sign-in from a fresh install 3 times, all passed: once the email got its last 12 characters this way, once the phone number its last 2.
 
 **Limits.** A secret is not topped up this way: its field reads as dots, so a kept start cannot be told.
+
+## D157. The keyboard is hidden with the Done beside Previous and Next, wherever the keys are said to be (2026-12-02)
+
+**Question.** D155's second tap failed on the iOS 27.0 sign-in sheet: the tree put the keys 59 to 300 pt below the floating Previous / Next / Done bar, so its Done was not taken as the keyboard's (it had to end within 48 pt of the keys), the drag that followed left the keyboard up, and the tap landed on the bar again.
+
+**Choice.** A Done on the same row as a Previous and a Next button is the form bar's Done, however far the keys are.
+
+**Evidence.** Red first: `hiding_the_keyboard_taps_the_done_beside_previous_and_next_however_far_the_keys_are` (a drag instead of Done). Live: the ROW sign-in passed twice after it.

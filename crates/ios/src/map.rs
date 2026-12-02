@@ -366,15 +366,26 @@ pub fn hide_keyboard_plan(reply: &Value, screen: Size) -> Option<HidePlan> {
     }
     let [_, top, _, _] = bounds(keyboard)?;
     // Safari keeps the keyboard through the drag (run i8f), and puts Previous, Next and Done on a bar right above it.
+    // iOS 27 floats that bar over the form, and the tree can put the keys hundreds of points below it.
+    let form_bar = |done: [f32; 4]| {
+        ["previous", "next"].iter().all(|name| {
+            nodes.iter().any(|n| {
+                n["cls"] == "XCUIElementTypeButton"
+                    && n["text"]
+                        .as_str()
+                        .is_some_and(|t| t.eq_ignore_ascii_case(name))
+                    && bounds(n).is_some_and(|b| (b[1] - done[1]).abs() < 8.0)
+            })
+        })
+    };
     let done = nodes.iter().find_map(|n| {
         let b = bounds(n)?;
         (n["cls"] == "XCUIElementTypeButton"
             && n["text"]
                 .as_str()
                 .is_some_and(|t| t.eq_ignore_ascii_case("done"))
-            && b[3] <= top + 1.0
-            && b[3] >= top - DONE_BAR_GAP)
-            .then_some(b)
+            && (b[3] <= top + 1.0 && b[3] >= top - DONE_BAR_GAP || form_bar(b)))
+        .then_some(b)
     });
     if let Some([left, t, right, bottom]) = done {
         return Some(HidePlan::Done(Point {
@@ -857,6 +868,23 @@ mod tests {
         assert_eq!(
             hide_keyboard_plan(&with_key, SCREEN),
             Some(HidePlan::Tap(Point { x: 370.0, y: 785.0 }))
+        );
+    }
+
+    /// iOS 27 sign-in sheet: the tree put the keys 59 to 300 pt below the Previous / Next / Done bar that floats over
+    /// the form, the Done was taken for another one, and the drag that followed left the keyboard up.
+    #[test]
+    fn hiding_the_keyboard_taps_the_done_beside_previous_and_next_however_far_the_keys_are() {
+        let reply = json!({"nodes": [
+            {"p": -1, "cls": "XCUIElementTypeApplication", "b": [0, 0, 402, 874]},
+            {"p": 0, "cls": "XCUIElementTypeButton", "text": "Previous", "b": [21, 493, 61, 531], "a": ["tap"]},
+            {"p": 0, "cls": "XCUIElementTypeButton", "text": "Next", "b": [75, 493, 115, 531], "a": ["tap"]},
+            {"p": 0, "cls": "XCUIElementTypeButton", "text": "Done", "b": [341, 493, 381, 531], "a": ["tap"]},
+            {"p": 0, "cls": "XCUIElementTypeKeyboard", "b": [0, 816, 402, 1144]}
+        ]});
+        assert_eq!(
+            hide_keyboard_plan(&reply, SCREEN),
+            Some(HidePlan::Done(Point { x: 361.0, y: 512.0 }))
         );
     }
 
